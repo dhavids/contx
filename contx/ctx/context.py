@@ -2,6 +2,7 @@
 context.md structure: sections, session header and line caps.
 """
 import re
+from datetime import datetime
 from pathlib import Path
 
 from ..utils.parser.sections import extract_section, replace_section
@@ -71,6 +72,31 @@ def sync_header(path: Path, fields: dict, drop: tuple = ()) -> None:
                 text, count=1, flags=re.MULTILINE,
             )
     path.write_text(text)
+
+
+def create_context(session_id: str) -> None:
+    """
+    Create or resync `session_id`'s context.md header from the workspace
+    config and ctx_state.json, then cap its sections.
+    """
+    from .state import read_ctx_state
+    from ..utils.paths import _read_config, context_path
+
+    path = context_path(session_id)
+    config = _read_config()
+    fields = {
+        "session": session_id or "none",
+        "docs_root": config.get("docs_root", ""),
+        "venv": config.get("venv", ""),
+        "last_updated": datetime.now().strftime("%Y-%m-%d %H:%M"),
+    }
+    if session_id:
+        status = read_ctx_state(session_id)["ctx"].get("status")
+        if status is not None:
+            fields["ctx_status"] = status
+    drop = ("research", "research_root", "phase", "server", "plan")
+    sync_header(path, fields, drop=drop)
+    cap_sections(path)
 
 
 # Key Locations

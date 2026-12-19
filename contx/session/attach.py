@@ -8,7 +8,7 @@ from ..utils.session.resolver import (
 )
 from ..utils.session.resolver import attach as _attach_pointer
 from ..utils.memory.records import resolve_memory_target
-from ..utils.paths import _read_config, context_path, get_plan_path, session_input
+from ..utils.paths import context_path
 
 
 def _orientation_target(session_id):
@@ -46,7 +46,6 @@ def attach(session, target_session_id: str = None) -> None:
         session._fail(exc)
 
     data = _parse(sf)
-    url = data.get("server_url", "")
     if data.get("target_kind"):
         for field in ("research", "area", "child"):
             update_session_field(sid, field, "")
@@ -59,15 +58,8 @@ def attach(session, target_session_id: str = None) -> None:
             sid, ccsid or cid, harness="claude" if ccsid else "codex",
         )
 
-    plan_path = get_plan_path(sid)
-    input_path = session_input(sid)
     cp = context_path(sid)
 
     print(f"ATTACHED session={sid}  prev_session_for_this_window={prev or '-'}")
-    print_orientation(
-        sid, url, plan_path, input_path,
-        context_path=cp,
-        runner_enabled=_read_config().get("contx_runner_enabled", True),
-        target=_orientation_target(sid),
-    )
+    print_orientation(sid, context_path=cp, target=_orientation_target(sid))
     print(f"\n__CONTX_EXPORT__ SESSION_ID={sid}")

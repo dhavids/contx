@@ -131,7 +131,6 @@ def main(argv=None):
     from .actions import Actions, dispatch
     from .kind import ACTION_REGISTRY, KIND_ALIASES, KIND_REGISTRY
     from .kind.dispatch import Dispatch
-    from .utils.dispatch.auth import export_password
     from .utils.log import rtlog
     from .utils.parser.text import oneline
 
@@ -148,7 +147,6 @@ def main(argv=None):
     kind = KIND_ALIASES.get(argv[0], argv[0])
     cls = KIND_REGISTRY[kind]
 
-    export_password()
 
     # Watchdog tick: revive a daemon that died non-gracefully.
     if kind != "daemon":

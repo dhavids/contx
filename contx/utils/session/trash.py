@@ -9,6 +9,9 @@ from ..paths import (
     session_dir, _read_config,
 )
 
+BARE_SESSION_AGE_S = 30 * 60
+ORPHAN_AGE_S = 600
+
 
 def move_to_trash(session_id: str) -> Path:
     """
@@ -114,3 +117,65 @@ def sweep_trash(retention_days: float | None = None) -> int:
             shutil.rmtree(entry, ignore_errors=True)
             removed += 1
     return removed
+
+
+# Housekeeping
+
+def housekeeping() -> None:
+    """
+    Remove session folders that no `.session` file owns, trash bare
+    sessions (no target) older than `BARE_SESSION_AGE_S`, and sweep
+    expired trash.
+    """
+    from .resolver import _parse, session_files
+
+    if SESSIONS_DIR.exists():
+        active = set()
+        for sf in session_files():
+            try:
+                sid = _parse(sf).get("session_id")
+            except Exception:
+                continue
+            if sid:
+                active.add(sid)
+        now = time.time()
+        for folder in SESSIONS_DIR.iterdir() if active else ():
+            managed = folder.name not in {"_index", "f"}
+            # A new session's folder exists before its .session file.
+            settled = now - folder.stat().st_mtime > ORPHAN_AGE_S
+            if folder.is_dir() and managed and settled and folder.name not in active:
+                shutil.rmtree(folder, ignore_errors=True)
+    _sweep_bare_sessions()
+    try:
+        sweep_trash()
+    except Exception:
+        pass
+
+
+def _sweep_bare_sessions() -> None:
+    from .resolver import (
+        BY_CCSID_DIR, BY_OPENCODE_RUN_ID_DIR, _clear_anchor, _parse, session_files,
+    )
+
+    now = time.time()
+    for sf in session_files():
+        try:
+            data = _parse(sf)
+        except Exception:
+            continue
+        started = data.get("started", "")
+        if data.get("target_kind") or not started:
+            continue
+        try:
+            started_ts = datetime.strptime(started, "%Y-%m-%dT%H:%M:%S").timestamp()
+        except ValueError:
+            continue
+        if now - started_ts < BARE_SESSION_AGE_S:
+            continue
+        sid = data.get("session_id", sf.stem)
+        _clear_anchor(sid, BY_CCSID_DIR)
+        _clear_anchor(sid, BY_OPENCODE_RUN_ID_DIR)
+        try:
+            move_to_trash(sid)
+        except Exception:
+            pass

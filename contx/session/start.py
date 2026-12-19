@@ -1,17 +1,10 @@
 import os
-import shutil
 import sys
 import time
-from pathlib import Path
 
-from ..utils.paths import SESSION_DIR, SERVER_LOGS_DIR
+from ..ctx.context import create_context
 from ..utils.paths import (
-    get_plan_path, session_input,
-    _read_config, context_path, get_workspace_config,
-)
-from ..utils.paths import (
-    session_dir, session_tasks_dir, session_msg_output_dir,
-    session_task_output_dir,
+    _read_config, context_path, get_workspace_config, session_dir,
 )
 from ..utils.session.resolver import (
     resolve, update_session_field,
@@ -22,7 +15,6 @@ from ..utils.session.resolver import (
     opencode_run_id_pointer, _clear_anchor, set_session_identity,
 )
 from ..utils.session.resolver import attach as _attach_pointer
-from ..utils.log.retention import prune_server_logs
 from ..utils.memory.records import ensure_project_exists, resolve_memory_target
 from .orientation import print_orientation
 from .stop import stop
@@ -107,15 +99,14 @@ def _start_session(project_id):
 
 
 def start(
-    manager, logger=None, shell_pid=None, session_file=None, project_name=None,
+    logger=None, shell_pid=None, session_file=None, project_name=None,
     session_id=None, subproject_name=None, project_id=None, subproject_id=None,
     repository_id=None, repositories=None, branch_parent=None,
     branch_repository=None, branch_ref=None,
 ) -> None:
     """
     Resolve/mint a session, bootstrap its workspace identity and
-    directories, ensure a server is running, and print its
-    orientation banner.
+    directory, and print its orientation banner.
     """
     if project_name and (project_id or repository_id):
         print(
@@ -216,65 +207,29 @@ def start(
         for field in ("research", "area", "child"):
             update_session_field(session_id, field, "")
 
-    runner_enabled = _read_config().get("contx_runner_enabled", True)
-    if runner_enabled:
-        from ..utils.dispatch.pool import _pool_active, ensure_min_servers
-        if _pool_active():
-            ensure_min_servers()
-        else:
-            manager.ensure_running()
-
     if workspace_name:
         update_session_field(session_id, "workspace", workspace_name)
 
-    prune_server_logs(SESSION_DIR, SERVER_LOGS_DIR)
-
     session_dir(session_id).mkdir(parents=True, exist_ok=True)
-    (session_dir(session_id) / "exec").mkdir(parents=True, exist_ok=True)
-    (session_dir(session_id) / "run").mkdir(parents=True, exist_ok=True)
-    session_tasks_dir(session_id).mkdir(parents=True, exist_ok=True)
-    session_msg_output_dir(session_id).mkdir(parents=True, exist_ok=True)
-    session_task_output_dir(session_id).mkdir(parents=True, exist_ok=True)
-
-    _old_docs = Path(__file__).resolve().parents[2] / "docs"
-    _new_docs = SESSION_DIR / "docs"
-    if _old_docs.exists() and any(_old_docs.iterdir()):
-        _new_docs.mkdir(parents=True, exist_ok=True)
-        shutil.copytree(str(_old_docs), str(_new_docs), dirs_exist_ok=True)
-        shutil.rmtree(str(_old_docs))
-        print(f"  [contx] Migrated {_old_docs} -> {_new_docs}")
-
-    plan_path = get_plan_path(session_id)
-    input_path = session_input(session_id)
-
-    manager.session_id = session_id
-    manager.create_context()
-    if runner_enabled:
-        manager.refresh_context_plan(plan_path)
-    manager.start_watchdog()
-
+    create_context(session_id)
     if logger:
         logger.info(
             "start session=%s project_id=%s", session_id, project_id or "none",
         )
     cp = context_path(session_id)
     print_orientation(
-        session_id, plan_path=plan_path,
-        input_path=input_path, context_path=cp,
-        runner_enabled=runner_enabled,
-        target=_orientation_target(session_id),
+        session_id, context_path=cp, target=_orientation_target(session_id),
     )
     print(f"\n__CONTX_EXPORT__ SESSION_ID={session_id}")
 
 
 def refresh(
-    manager, logger=None, shell_pid=None, session_file=None, project_name=None,
+    logger=None, shell_pid=None, session_file=None, project_name=None,
     session_id=None, subproject_name=None,
 ) -> None:
     """
     Refresh an existing session's context and print its orientation
-    banner, falling back to `start` if no server is currently
-    running for it.
+    banner.
     """
     if session_id is not None:
         session_path = _sf(session_id)
@@ -305,24 +260,6 @@ def refresh(
     existing_project_name = data.get("project_id") or None
     if project_name is None:
         project_name = existing_project_name
-
-    runner_enabled = _read_config().get("contx_runner_enabled", True)
-    if runner_enabled:
-        from ..utils.dispatch.pool import _pool_active, ensure_min_servers
-        if _pool_active():
-            ensure_min_servers()
-        else:
-            url = manager.ensure_running()
-            if url is None:
-                if data.get("session_mode") == "temp":
-                    print("ERROR: cannot start a server for this temp session.")
-                    sys.exit(2)
-                os.environ["SESSION_ID"] = session_id
-                start(
-                    manager, logger=logger, shell_pid=shell_pid,
-                    project_name=project_name,
-                )
-                return
 
     if project_name is not None and project_name != existing_project_name:
         others = [sid for sid in project_sessions(project_name) if sid != session_id]
@@ -362,11 +299,7 @@ def refresh(
     elif subproject_name is not None:
         update_session_field(session_id, "subproject_id", subproject_name)
 
-    manager.session_id = session_id
-    manager.create_context()
-
-    plan_path = get_plan_path(session_id)
-    input_path = session_input(session_id)
+    create_context(session_id)
 
     if logger:
         logger.info(
@@ -375,10 +308,7 @@ def refresh(
         )
     cp = context_path(session_id)
     print_orientation(
-        session_id, plan_path=plan_path,
-        input_path=input_path, context_path=cp,
-        runner_enabled=runner_enabled,
-        target=_orientation_target(session_id),
+        session_id, context_path=cp, target=_orientation_target(session_id),
     )
     update_session_field(
         session_id, "last_refresh", time.strftime("%Y-%m-%dT%H:%M:%S"),
@@ -386,7 +316,7 @@ def refresh(
     print(f"\n__CONTX_EXPORT__ SESSION_ID={session_id}")
 
 
-def restart(manager, logger=None, project_name=None, session_id=None) -> None:
+def restart(logger=None, project_name=None, session_id=None) -> None:
     """
     Stop the current session and start a fresh one with the same
     parameters -- does nothing further if there was no session to
@@ -396,6 +326,6 @@ def restart(manager, logger=None, project_name=None, session_id=None) -> None:
     print(message)
     if not stopped:
         return
-    start(manager, logger=logger, project_name=project_name, session_id=session_id)
+    start(logger=logger, project_name=project_name, session_id=session_id)
 
 

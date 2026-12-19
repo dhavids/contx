@@ -2,7 +2,6 @@ import os
 import time
 
 from . import Run
-from ...dispatch.manager import Manager
 from ...session.attach import attach as attach_fn
 from ...session.start import (
     refresh as refresh_fn, restart as restart_fn, start as start_fn,
@@ -149,19 +148,19 @@ class Session(Run):
         id; subproject targeting is `contx project add`/`contx
         project set` after start.
         """
-        start_fn(Manager(), project_name=project_name)
+        start_fn(project_name=project_name)
 
     def restart(self, project_name: str = None) -> None:
         """
         Stop the current session and start a fresh one.
         """
-        restart_fn(Manager(), project_name=project_name)
+        restart_fn(project_name=project_name)
 
     def refresh(self, project_name: str = None) -> None:
         """
         Refresh this session's context and print its orientation banner.
         """
-        refresh_fn(Manager(), project_name=project_name)
+        refresh_fn(project_name=project_name)
 
 
     # Private Methods

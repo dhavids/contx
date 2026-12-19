@@ -28,17 +28,15 @@ def _name_notices(target) -> list:
 
 
 def print_orientation(
-    session_id, url=None, plan_path=None,
-    input_path=None, context_path=None,
-    memory_path=None, project_path=None,
-    runner_enabled=True, target=None,
+    session_id, context_path=None, memory_path=None, project_path=None,
+    target=None,
 ):
     """
-    Print the session orientation banner: server URL, plan/context
-    paths, and memory/project links.
+    Print the session orientation banner: context paths, memory/project
+    links, focus, decisions and environment.
     """
     # Buffer the banner so commands can be rewritten
-    in_path = bool(shutil.which("oread"))
+    in_path = bool(shutil.which("contx"))
     buf = io.StringIO()
     orig_out = sys.stdout
     sys.stdout = buf
@@ -46,7 +44,6 @@ def print_orientation(
     focus = ""
     read_now = []
     key_notes = []
-    plan_steps = []
     env_line = ""
     decisions = []
     age_line = ""
@@ -78,15 +75,6 @@ def print_orientation(
             read_now = [line[2:].strip() for line in read[:_cap("inject_readnow")]]
             key_notes = [line[2:].strip() for line in notes[-_cap("inject_notes"):]]
             match = re.search(
-                r"^## Active Plan[ \t]*$(.*?)(?=^## |\Z)",
-                text, re.DOTALL | re.MULTILINE,
-            )
-            if match:
-                plan_steps = re.findall(
-                    r"^(?:\d+\. \[ \]|- \[ \])\s+(.+)$",
-                    match.group(1), re.MULTILINE,
-                )[:3]
-            match = re.search(
                 r"^## Environment[ \t]*$(.*?)(?=^## |\Z)",
                 text, re.DOTALL | re.MULTILINE,
             )
@@ -100,8 +88,7 @@ def print_orientation(
             age_line = _age_line(text)
     # Session identity and warnings
     print("=== CONTX SESSION ===")
-    server_str = f"   server: {url}" if url else ""
-    print(f"  session: {session_id}{server_str}")
+    print(f"  session: {session_id}")
     if target:
         if target.kind == "project":
             scope = target.subproject_id or "main"
@@ -135,25 +122,11 @@ def print_orientation(
         else:
             print(
                 f"  ⚠ last context-manager dispatch: {ctx_status} — "
-                f"run `contx ctx`/`contx updr` again if this is stale",
+                f"run `contx ctx`/`contx pctx` again if this is stale",
             )
     stop = _prune_stop(target)
     if stop:
         print(f"  ⚠ {stop}")
-    print()
-    # Planner role
-    if runner_enabled:
-        print(
-            "You are the planner. Design plans, dispatch work, "
-            "review results. Never write code or run commands "
-            "directly.",
-        )
-    else:
-        print(
-            "You are the planner. The contx runner is currently "
-            "disabled — work directly: read files, write code, "
-            "and run commands yourself as needed.",
-        )
     print()
     # Resolve instruction paths
     gi_path = None
@@ -163,26 +136,10 @@ def print_orientation(
             gi_path = resolve_general_instruction_path(session_id)
         except Exception:
             pass
-    targets_contx = bool(
-        target and target.kind == "project" and target.project_id == "contx",
-    )
-    self_path = None
-    if targets_contx:
-        from ..utils.paths import get_self_path
-        self_path = get_self_path()
-    fallback_note = ""
-    if targets_contx:
-        from ..utils.paths import FALLBACK_PLAN, FALLBACK_TASK
-        plan_path = FALLBACK_PLAN
-        input_path = FALLBACK_TASK
-        if runner_enabled:
-            fallback_note = "  (project=contx: dispatch via `contx f <path>`)"
     # Files to read before continuing
     now = []
     if gi_path:
         now.append(str(gi_path))
-    if self_path:
-        now.append(f"{self_path} — self-referential session (project: contx)")
     if context_path:
         now.append(f"{context_path} — current session context")
     now.extend(read_now)
@@ -194,9 +151,6 @@ def print_orientation(
         print()
     # Files to open as needed
     note = []
-    if runner_enabled:
-        note.append(f"plan    {plan_path}{fallback_note}")
-        note.append(f"input   {input_path}{fallback_note}")
     if target:
         if target.project_path:
             note.append(f"goals   {target.project_path}#Goals")
@@ -222,8 +176,8 @@ def print_orientation(
         print("  Most worked on this session, not listed above.")
         for entry in frequent:
             print(f"  {entry}")
-    # Focus, plan and environment
-    if focus or context_path or plan_steps or env_line:
+    # Focus, decisions and environment
+    if focus or context_path or env_line:
         print()
         print("FOCUS")
         if age_line:
@@ -231,12 +185,6 @@ def print_orientation(
         if focus:
             for chunk in textwrap.wrap(focus, width=100):
                 print(f"  {chunk}")
-        if plan_steps and runner_enabled:
-            print()
-            print("PLAN")
-            for i, step in enumerate(plan_steps, 1):
-                truncated = step[:80]
-                print(f"  {i}. [ ] {truncated}")
         if decisions:
             print()
             print("DECISIONS")
@@ -252,8 +200,7 @@ def print_orientation(
     sys.stdout = orig_out
     out = buf.getvalue()
     if not in_path:
-        for cmd in ("oread", "orun", "oexec", "contx", "owait"):
-            out = re.sub(rf'\b{cmd}\b', f'~/bin/{cmd}', out)
+        out = re.sub(r"\bcontx (?=[a-z-])", "~/bin/contx ", out)
     sys.stdout.write(out)
 
 

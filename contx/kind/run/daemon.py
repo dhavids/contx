@@ -8,22 +8,16 @@ import threading
 import time
 
 from . import Run
-from ...dispatch.manager import Manager
-from ...dispatch.process import is_alive
 from ...utils.session.resolver import _parse as _parse_session, session_files
-from ...utils.dispatch.pool import (
-    _active_load, _read_pool, ensure_min_servers, get_pool, shutdown_idle,
-)
 from ...utils.checkout import is_development
-from ...utils.dispatch.auth import export_password
 from ...utils.io.atomic import write_atomic
 from ...utils.io.filelock import file_lock
 from ...utils.log import context_jobs, rtlog
+from ...utils.process import is_alive
 from ...utils.sandbox import enter_dev_sandbox
 from ...utils.paths import (
     DAEMON_LOCK_FILE, DAEMON_PID_FILE, DAEMON_STATE_FILE, DOCS_DIR, CONTX_ROOT,
-    POOL_FILE, RECENTLY_DONE_DIR, RUNNING_DIR, SERVERS_DIR, SERVER_LOGS_DIR,
-    SESSIONS_DIR, SESSION_DIR, STATS_FILE, STATS_LOCK_FILE, _read_config,
+    SESSIONS_DIR, SESSION_DIR, _read_config,
 )
 
 DAEMON_REGISTRY_FILE = DAEMON_PID_FILE.with_name("daemons.json")
@@ -168,19 +162,17 @@ def main():
     """
     Entry point for the contx daemon process.
     """
-    export_password()
     Daemon().run()
 
 
 class Daemon(Run):
     """
-    The background dispatch daemon: no stored record, just a process to
+    The background context daemon: no stored record, just a process to
     start, stop, and restart, with its own PID file, lock, and signal
     handling. `ensure_daemon` is the static entry point that checks and
     starts the daemon outside verb dispatch, including the CLI's watchdog
     tick on every command. `run` is the loop the spawned process executes:
-    pool lifecycle maintenance plus each registered `WORKERS` entry's
-    periodic check.
+    each registered `WORKERS` entry's periodic check.
     """
 
     kind = "daemon"
@@ -207,18 +199,15 @@ class Daemon(Run):
             "group": "server",
         },
         "kill": {
-            "usage": "[<session_id>]",
-            "args": [("session_id", "only kill tasks scoped to this session")],
-            "examples": ["", "abc123"],
-            "purpose": "Kill all running tasks, pool servers, and the daemon "
-                   "itself (optionally scoped to one session)",
+            "usage": "", "args": [], "examples": [],
+            "purpose": "Kill the daemon process",
             "group": "server",
         },
         "clean": {
             "usage": "[<session_id>]",
             "args": [("session_id", "only remove files whose id starts with this")],
             "examples": ["", "abc123"],
-            "purpose": "Remove stale session/context/server-log files",
+            "purpose": "Remove stale session and context files",
             "group": "server",
         },
     }
@@ -265,15 +254,11 @@ class Daemon(Run):
     def run(self) -> None:
         """
         Run the daemon loop for as long as the process lives. Exits
-        immediately if the runner and every worker's config flag are
-        all disabled -- nothing at all for the daemon to do.
+        immediately if every worker's config flag is disabled.
         """
         config = _read_config()
-        if not (
-            config.get("contx_runner_enabled", True)
-            or any(config.get(key, True) for _, key, *_ in self.WORKERS)
-        ):
-            print("daemon: runner and all workers disabled, not starting")
+        if not any(config.get(key, True) for _, key, *_ in self.WORKERS):
+            print("daemon: all workers disabled, not starting")
             return
 
         my_pid = os.getpid()
@@ -309,11 +294,7 @@ class Daemon(Run):
             pass
 
         daemon_interval_s = float(config.get("daemon_interval_s", 10))
-        idle_shutdown_s = float(config.get("idle_shutdown_s", 300))
-        rtlog.log(
-            "daemon.start", pid=my_pid, interval_s=daemon_interval_s,
-            idle_shutdown_s=idle_shutdown_s,
-        )
+        rtlog.log("daemon.start", pid=my_pid, interval_s=daemon_interval_s)
         saved = _read_worker_runs()
         last_run = {
             name: min(float(saved.get(name, 0.0)), time.time())
@@ -323,8 +304,6 @@ class Daemon(Run):
         lifetime_s = float(config.get("daemon_lifetime_s", self.DEV_LIFETIME_S))
         started = time.time()
         threads = {}
-        idle_since = None
-        prev_idle = None
         try:
             while True:
                 # Re-confirm ownership every tick -- a loser of the startup race exits.
@@ -339,12 +318,9 @@ class Daemon(Run):
                 try:
                     tick_config = _read_config()
                     self._run_due_workers(tick_config, last_run, threads)
-                    idle_since, prev_idle = self._tick_pool(
-                        tick_config, idle_shutdown_s, idle_since, prev_idle,
-                    )
                     write_atomic(
                         DAEMON_STATE_FILE, json.dumps({
-                            "idle_since": idle_since, "pid": my_pid,
+                            "pid": my_pid,
                             "tick_ts": time.time(), "ppid": os.getppid(),
                             "running": [
                                 name for name, thread in threads.items()
@@ -400,68 +376,29 @@ class Daemon(Run):
         Daemon.ensure_daemon()
         return {"status": "daemon: restarted"}
 
-    def _on_kill(self, session_id: str = None) -> dict:
+    def _on_kill(self) -> dict:
         """
-        Kill every running task/server/daemon process (optionally
-        scoped to `session_id`), and reset the dispatch stats file.
+        Kill the daemon process.
         """
-        killed_tasks, task_pids = self._kill_running_tasks(session_id)
-        if task_pids:
-            _wait_dead(task_pids)
-
-        killed_servers, server_pids = self._kill_pool_servers()
-        if server_pids:
-            _wait_dead(server_pids)
-        POOL_FILE.unlink(missing_ok=True)
-        for f in SERVERS_DIR.glob("*.json") if SERVERS_DIR.exists() else ():
-            f.unlink(missing_ok=True)
-
-        killed_daemon = self._kill_daemon_process()
-        self._reset_stats()
-
-        parts = []
-        if killed_tasks:
-            parts.append(f"{killed_tasks} task{'s' if killed_tasks != 1 else ''}")
-        if killed_servers:
-            parts.append(f"{killed_servers} server{'s' if killed_servers != 1 else ''}")
-        if killed_daemon:
-            parts.append("daemon")
-        message = f"killed {' and '.join(parts)}" if parts else "nothing running"
-        return {"message": message}
+        killed = self._kill_daemon_process()
+        return {"message": "killed daemon" if killed else "nothing running"}
 
     def _on_clean(self, session_id: str = None) -> dict:
         """
-        Remove stale session files, orphaned context, and dead
-        server/manager state (optionally scoped to `session_id`'s
-        prefix).
+        Remove stale session files and orphaned context (optionally
+        scoped to `session_id`'s prefix).
         """
-        manager = Manager()
-        state = manager._read_state()
-        server_alive = False
-        if state and state.get("pid"):
-            server_alive = is_alive(state["pid"])
-
         removed = []
         if session_id:
             self._clean_matching_sessions(session_id, removed)
         else:
             self._clean_stale_sessions(removed)
-            if not server_alive and state is not None:
-                manager.stop()
-                removed.append("manager.json (dead server state)")
-
         self._clean_orphan_context(removed)
-        self._clean_server_logs(removed)
-        self._clean_dead_server_json(removed)
-
-        if removed:
-            lines = [f"Cleaned up {len(removed)} item(s):"]
-            lines.extend(f"  {name}" for name in removed)
-            message = "\n".join(lines)
-        else:
-            status = "server alive" if server_alive else "server dead, nothing to remove"
-            message = f"Nothing to clean up. ({status})"
-        return {"message": message}
+        if not removed:
+            return {"message": "Nothing to clean up."}
+        lines = [f"Cleaned up {len(removed)} item(s):"]
+        lines.extend(f"  {name}" for name in removed)
+        return {"message": "\n".join(lines)}
 
     def _stop_process(self, timeout: float = 3.0) -> bool:
         """
@@ -530,39 +467,6 @@ class Daemon(Run):
                 )
                 threads[name].start()
 
-    def _tick_pool(
-        self, config: dict, idle_shutdown_s: float, idle_since, prev_idle,
-    ) -> tuple:
-        """
-        Run one pool-lifecycle tick: shut down idle servers, maintain
-        the minimum count if the runner is enabled, and log a
-        `daemon.act` event when the pool size or idle state changes.
-        Returns the (idle_since, prev_idle) pair for the next tick.
-        """
-        runner_enabled = config.get("contx_runner_enabled", True)
-        min_n = None if runner_enabled else 0
-        pool = get_pool()
-        before_n = len(pool)
-        total_load = sum(_active_load(e["url"]) for e in pool)
-        if total_load == 0:
-            idle_since = idle_since or time.time()
-        else:
-            idle_since = None
-        shutdown_idle(idle_s=idle_shutdown_s, min_n=min_n)
-        if runner_enabled:
-            ensure_min_servers()
-        pool = get_pool()
-        after_n = len(pool)
-        after_load = sum(_active_load(e["url"]) for e in pool)
-        started = max(0, after_n - before_n)
-        killed = max(0, before_n - after_n)
-        if started or killed or (idle_since is None) != (prev_idle is None):
-            rtlog.log(
-                "daemon.act", sid="daemon", killed=killed, started=started,
-                pool_size=after_n, total_load=after_load,
-            )
-        return idle_since, idle_since
-
     def _check_ctx(self) -> None:
         """
         Run the background trigger check for every attached window.
@@ -590,7 +494,8 @@ class Daemon(Run):
         """
         Trash bare sessions and orphan session folders.
         """
-        Manager()._housekeeping()
+        from ...utils.session.trash import housekeeping
+        housekeeping()
 
     def _check_docs_copy(self) -> None:
         """
@@ -600,44 +505,6 @@ class Daemon(Run):
         changed = mirror_docs()
         if changed:
             rtlog.log("docs.copy", files=changed)
-
-    def _kill_running_tasks(self, session_id: str = None) -> tuple:
-        killed, pids = 0, []
-        if not RUNNING_DIR.exists():
-            return killed, pids
-        for sentinel in RUNNING_DIR.glob("*.json"):
-            try:
-                data = json.loads(sentinel.read_text())
-                if session_id and data.get("session_id") != session_id:
-                    continue
-                pid = data.get("pid")
-                if pid and is_alive(pid):
-                    _kill_pid(pid)
-                    pids.append(pid)
-                    killed += 1
-                data["rc"] = -9
-                data["killed"] = True
-                data["ended"] = time.time()
-                RECENTLY_DONE_DIR.mkdir(parents=True, exist_ok=True)
-                (RECENTLY_DONE_DIR / sentinel.name).write_text(json.dumps(data))
-                sentinel.unlink(missing_ok=True)
-            except Exception:
-                sentinel.unlink(missing_ok=True)
-        return killed, pids
-
-    def _kill_pool_servers(self) -> tuple:
-        killed, pids = 0, []
-        for entry in _read_pool():
-            pid = entry.get("pid")
-            if pid and is_alive(pid):
-                _kill_pid(pid)
-                pids.append(pid)
-                killed += 1
-                rtlog.log(
-                    "server.kill", pid=pid, port=entry.get("port"),
-                    url=entry.get("url"), reason="killservers",
-                )
-        return killed, pids
 
     def _kill_daemon_process(self) -> bool:
         if not DAEMON_PID_FILE.exists():
@@ -653,14 +520,6 @@ class Daemon(Run):
             pass
         DAEMON_PID_FILE.unlink(missing_ok=True)
         return killed
-
-    def _reset_stats(self) -> None:
-        STATS_FILE.parent.mkdir(parents=True, exist_ok=True)
-        with file_lock(STATS_LOCK_FILE):
-            write_atomic(STATS_FILE, json.dumps({
-                "dispatched": 0, "succeeded": 0, "failed": 0,
-                "stalled": 0, "timed_out": 0,
-            }))
 
     def _clean_matching_sessions(self, session_id: str, removed: list) -> None:
         global_session = SESSION_DIR / "session"
@@ -722,32 +581,6 @@ class Daemon(Run):
                     f.unlink(missing_ok=True)
                     removed.append(f.name)
 
-    def _clean_server_logs(self, removed: list) -> None:
-        for f in SERVER_LOGS_DIR.glob("contx_start_*.log"):
-            f.unlink(missing_ok=True)
-            removed.append(f.name)
-        for f in SERVER_LOGS_DIR.glob("contx_*.log"):
-            if f.name.startswith("contx_start_"):
-                continue
-            try:
-                os.kill(int(f.stem.replace("contx_", "")), 0)
-            except (ValueError, OSError):
-                f.unlink(missing_ok=True)
-                removed.append(f.name)
-
-    def _clean_dead_server_json(self, removed: list) -> None:
-        if not SERVERS_DIR.exists():
-            return
-        for f in SERVERS_DIR.glob("*.json"):
-            try:
-                pid = json.loads(f.read_text()).get("pid")
-                if pid:
-                    os.kill(pid, 0)
-            except OSError:
-                f.unlink(missing_ok=True)
-                removed.append(f"servers/{f.name}")
-            except Exception:
-                pass
 
 
     # Static Methods
