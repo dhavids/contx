@@ -1,6 +1,6 @@
 from ..utils.paths import SESSION_DIR
 from ..utils.session.resolver import (
-    resolve, remove_session, BY_CCSID_DIR, list_sessions,
+    resolve, remove_session, list_sessions, all_attached_windows, window_pointer,
     _parse as _parse_session,
 )
 from ..utils.session.trash import move_to_trash
@@ -53,7 +53,7 @@ def stop(target: str = None) -> tuple:
 def force_stop() -> int:
     """
     Move every session to the trash -- including the global session
-    pointer -- and clear every CCSID attachment pointer. Returns the
+    pointer -- and clear every window attachment pointer. Returns the
     number of sessions moved. Does not touch servers/tasks/daemon;
     callers combine this with a kill step for the full `stop force`.
     """
@@ -72,9 +72,7 @@ def force_stop() -> int:
             move_to_trash(gsid)
         count += 1
 
-    if BY_CCSID_DIR.exists():
-        for ptr in BY_CCSID_DIR.iterdir():
-            if ptr.is_file():
-                ptr.unlink(missing_ok=True)
+    for harness, window_id, _ in all_attached_windows():
+        window_pointer(harness, window_id).unlink(missing_ok=True)
 
     return count

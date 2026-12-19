@@ -5,11 +5,11 @@ running dispatch tasks, the session-level ctx dispatch status, and the
 per-file work counts the refresh banner ranks.
 """
 import json
-import os
 import time
 from pathlib import Path
 
-from ..utils.session.resolver import contx_sid_for_ccsid, contx_sid_for_codex_session_id
+from ..harness import current as current_window
+from ..utils.session.resolver import contx_sid_for_window
 from ..utils.io.filelock import file_lock
 from ..utils.log import rtlog
 from ..utils.parser.text import age_str
@@ -114,19 +114,10 @@ def queue_touched_paths(paths: tuple, note: str = None) -> int:
     """
     if not paths:
         raise ValueError("no paths given")
-    ccsid = os.environ.get("CLAUDE_CODE_SESSION_ID", "").strip()
-    source = "claude"
-    if not ccsid:
-        ccsid = os.environ.get("CODEX_SESSION_ID", "").strip()
-        source = "codex"
-    if not ccsid:
-        raise ValueError(
-            "no Claude or Codex session ID — run this from an attached window"
-        )
-    contx_sid = (
-        contx_sid_for_codex_session_id(ccsid) if source == "codex"
-        else contx_sid_for_ccsid(ccsid)
-    )
+    harness, ccsid = current_window()
+    if not harness:
+        raise ValueError("no harness window id — run this from an attached window")
+    contx_sid = contx_sid_for_window(harness.name, ccsid)
     if not contx_sid:
         raise ValueError(
             "no contx session attached to this window — run "
@@ -397,10 +388,10 @@ def file_score(row: dict) -> float:
     return row["edits"] * 3 + row["reads"] + row["chars"] / 500
 
 
-def record_files(contx_sid: str, lines: list) -> None:
+def record_files(contx_sid: str, lines: list, harness) -> None:
     """
-    Add the new calls in `lines` to the session's counts, skipping calls at
-    or before the stored high-water mark.
+    Add `harness`'s new file calls in `lines` to the session's counts,
+    skipping calls at or before the stored high-water mark.
     """
     path = session_ctx_state_path(contx_sid)
     with file_lock(ctx_state_lock_path(contx_sid)):
@@ -411,7 +402,7 @@ def record_files(contx_sid: str, lines: list) -> None:
         if not isinstance(state, dict):
             return
         files = state.setdefault("files", {})
-        found, newest = tally_files(lines, state.get("files_ns", 0))
+        found, newest = tally_files(lines, state.get("files_ns", 0), harness)
         if not found:
             return
         for have in files.values():

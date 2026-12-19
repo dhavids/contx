@@ -153,9 +153,7 @@ def housekeeping() -> None:
 
 
 def _sweep_bare_sessions() -> None:
-    from .resolver import (
-        BY_CCSID_DIR, BY_OPENCODE_RUN_ID_DIR, _clear_anchor, _parse, session_files,
-    )
+    from .resolver import _parse, clear_anchors, session_files
 
     now = time.time()
     for sf in session_files():
@@ -173,8 +171,7 @@ def _sweep_bare_sessions() -> None:
         if now - started_ts < BARE_SESSION_AGE_S:
             continue
         sid = data.get("session_id", sf.stem)
-        _clear_anchor(sid, BY_CCSID_DIR)
-        _clear_anchor(sid, BY_OPENCODE_RUN_ID_DIR)
+        clear_anchors(sid)
         try:
             move_to_trash(sid)
         except Exception:

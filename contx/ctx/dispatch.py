@@ -27,10 +27,10 @@ from pathlib import Path
 
 from . import state
 from .excerpt import (
-    extract_codex_excerpt_lines, extract_excerpt_lines, fmt_ts_ns,
-    has_recognized_transcript_entries, last_attach_ts_ns, latest_event_ns,
-    lines_up_to_ceiling, read_after, read_end,
+    fmt_ts_ns, has_recognized_transcript_entries, last_attach_ts_ns,
+    latest_event_ns, lines_up_to_ceiling, read_after, read_end,
 )
+from ..harness import current as current_window, get as get_harness
 from .records import apply_record_output, validate_output
 from .templates import (
     CTX_CONTEXT_BLOCK, CTX_IDLE_TIMEOUT_AFTER_READ_S, CTX_IDLE_TIMEOUT_S,
@@ -50,14 +50,13 @@ from ..utils.memory.records import (
 )
 from ..utils.parser.output import OutputParser
 from ..utils.paths import (
-    OPENCODE_STATUS_FILE, RUNTIME_DIR, claude_transcript_path,
-    codex_transcript_path, context_path, get_model_chain, get_workspace_path,
+    OPENCODE_STATUS_FILE, RUNTIME_DIR, context_path, get_model_chain,
+    get_workspace_path,
     session_ctx_dir, session_ctx_transcript_path, _read_config,
 )
 from ..utils.session.resolver import (
-    _parse, all_attached_ccsid_pairs, all_attached_codex_session_id_pairs,
-    detach_window, contx_sid_for_ccsid, contx_sid_for_codex_session_id,
-    session_file,
+    _parse, all_attached_windows, contx_sid_for_window, detach_window,
+    find_window, session_file,
 )
 
 # The values the sizes have by default. The live ones are read from the
@@ -210,10 +209,9 @@ def _pending_excerpt_len(
     counters = state.read_window_state(contx_sid, ccsid)
     attach_ts_ns = last_attach_ts_ns(transcript_lines, contx_sid)
     effective_cursor_ns = max(state.mark_ns(counters, mode), attach_ts_ns)
-    extractor = (
-        extract_codex_excerpt_lines if source == "codex" else extract_excerpt_lines
+    new_assistant_texts = get_harness(source).excerpt(
+        transcript_lines, effective_cursor_ns,
     )
-    new_assistant_texts = extractor(transcript_lines, effective_cursor_ns)
     touched_lines = [
         f"[Touched] {e['path']}" + (f" — {e['note']}" if e.get("note") else "")
         for e in state.load_touched_entries(contx_sid, ccsid)
@@ -248,10 +246,7 @@ def run(input_path: Path = None) -> int:
     subproject = hook_data.get("subproject")
     cursor_ceiling_ns = hook_data.get("cursor_ceiling_ns")
 
-    if source == "codex":
-        contx_sid = contx_sid_for_codex_session_id(ccsid)
-    else:
-        contx_sid = contx_sid_for_ccsid(ccsid)
+    contx_sid = contx_sid_for_window(source, ccsid)
     if not contx_sid:
         print("ctx-worker: no matching contx session", file=sys.stderr)
         if job_dir:
@@ -306,27 +301,17 @@ def run_manual(mode: str = None, subproject: str = None) -> None:
         print("context manager disabled (contx_context_manager_enabled=false)")
         sys.exit(1)
 
-    ccsid = os.environ.get("CLAUDE_CODE_SESSION_ID", "").strip()
-    source = "claude"
-    if not ccsid:
-        ccsid = os.environ.get("CODEX_SESSION_ID", "").strip()
-        source = "codex"
-    if not ccsid:
-        print("No Claude or Codex session ID — run this from an attached window")
+    harness, ccsid = current_window()
+    if not harness:
+        print("No harness window id — run this from an attached window")
         sys.exit(1)
-
-    if source == "codex":
-        contx_sid = contx_sid_for_codex_session_id(ccsid)
-    else:
-        contx_sid = contx_sid_for_ccsid(ccsid)
+    source = harness.name
+    contx_sid = contx_sid_for_window(source, ccsid)
     if not contx_sid:
         print("No contx session attached to this window — run `contx attach` first")
         sys.exit(1)
 
-    transcript = (
-        codex_transcript_path(ccsid) if source == "codex"
-        else claude_transcript_path(ccsid, get_workspace_path())
-    )
+    transcript = harness.transcript_path(ccsid, get_workspace_path())
     if transcript is None or not transcript.exists():
         print(f"No transcript found for {source} session {ccsid}")
         sys.exit(1)
@@ -520,7 +505,9 @@ def _mode_for(lengths: dict, at_compaction: bool = False) -> str | None:
     return "ctx" if lengths["ctx"] >= config_keys.ctx_min_chars() else None
 
 
-def pending_lengths(contx_sid: str, ccsid: str, transcript_path) -> dict:
+def pending_lengths(
+    contx_sid: str, ccsid: str, transcript_path, source: str,
+) -> dict:
     """
     The pending chars for each mark, as {"ctx": n, "pctx": n}. A saved
     result is reused while the transcript size, both marks and the touched
@@ -538,7 +525,7 @@ def pending_lengths(contx_sid: str, ccsid: str, transcript_path) -> dict:
         return saved["lengths"]
     lines = _window_lines(contx_sid, ccsid, transcript_path)
     lengths = {
-        mode: _pending_excerpt_len(contx_sid, ccsid, lines, "claude", mode)
+        mode: _pending_excerpt_len(contx_sid, ccsid, lines, source, mode)
         for mode in ("ctx", "pctx")
     }
     state.update_window_state(
@@ -555,11 +542,11 @@ def check_pending() -> None:
     if read_opencode_status() != "down":
         return
     workspace = get_workspace_path()
-    for ccsid, contx_sid in all_attached_ccsid_pairs():
+    for source, ccsid, contx_sid in _transcript_windows():
         try:
-            transcript_path = claude_transcript_path(ccsid, workspace)
-            if transcript_path.exists():
-                pending_lengths(contx_sid, ccsid, transcript_path)
+            transcript_path = get_harness(source).transcript_path(ccsid, workspace)
+            if transcript_path is not None and transcript_path.exists():
+                pending_lengths(contx_sid, ccsid, transcript_path, source)
         except Exception as exc:
             rtlog.log("ctx.pending_failed", window=ccsid, error=str(exc)[:200])
 
@@ -579,7 +566,7 @@ def _is_high_risk_sid(contx_sid: str) -> bool:
 
 def check_all_attached() -> None:
     """
-    Background trigger check: for every attached Claude or Codex window,
+    Background trigger check: for every attached window with a transcript,
     dispatch an Update Context / Update Protocol pass if its transcript
     has grown since its last checkpoint.
 
@@ -604,68 +591,37 @@ def check_all_attached() -> None:
         return
     workspace = get_workspace_path()
     windows = dispatched = cooldown = too_small = failed = high_risk = 0
-    for ccsid, contx_sid in all_attached_ccsid_pairs():
+    for source, ccsid, contx_sid in _transcript_windows():
         if _is_high_risk_sid(contx_sid):
             high_risk += 1
             continue
         windows += 1
         try:
-            transcript_path = claude_transcript_path(ccsid, workspace)
-            if not transcript_path.exists():
+            harness = get_harness(source)
+            transcript_path = harness.transcript_path(ccsid, workspace)
+            if transcript_path is None or not transcript_path.exists():
                 continue
             if _ctx_window_recently_attempted(contx_sid, ccsid, now):
                 cooldown += 1
                 continue
             transcript_lines = _window_lines(contx_sid, ccsid, transcript_path)
-            mode = _auto_mode(contx_sid, ccsid, transcript_lines, "claude")
+            mode = _auto_mode(contx_sid, ccsid, transcript_lines, source)
             if mode is None:
                 too_small += 1
                 continue
             dispatched += 1
             _dispatch_and_track(
-                contx_sid, ccsid, str(transcript_path), config, is_auto=True,
-                transcript_lines=transcript_lines, mode=mode,
-            )
-        except Exception as e:
-            failed += 1
-            rtlog.tally(
-                "ctx.check", CTX_CHECK_LOG_S, ok=False,
-                source="claude", window=ccsid, error=str(e)[:300],
-            )
-            print(
-                f"ctx-worker: background check failed for ccsid={ccsid}: {e}",
-                file=sys.stderr,
-            )
-    for cid, contx_sid in all_attached_codex_session_id_pairs():
-        if _is_high_risk_sid(contx_sid):
-            high_risk += 1
-            continue
-        windows += 1
-        try:
-            transcript_path = codex_transcript_path(cid)
-            if transcript_path is None or not transcript_path.exists():
-                continue
-            if _ctx_window_recently_attempted(contx_sid, cid, now):
-                cooldown += 1
-                continue
-            transcript_lines = _window_lines(contx_sid, cid, transcript_path)
-            mode = _auto_mode(contx_sid, cid, transcript_lines, "codex")
-            if mode is None:
-                too_small += 1
-                continue
-            dispatched += 1
-            _dispatch_and_track(
-                contx_sid, cid, str(transcript_path), config, source="codex",
+                contx_sid, ccsid, str(transcript_path), config, source=source,
                 is_auto=True, transcript_lines=transcript_lines, mode=mode,
             )
         except Exception as e:
             failed += 1
             rtlog.tally(
                 "ctx.check", CTX_CHECK_LOG_S, ok=False,
-                source="codex", window=cid, error=str(e)[:300],
+                source=source, window=ccsid, error=str(e)[:300],
             )
             print(
-                f"ctx-worker: background check failed for codex sid={cid}: {e}",
+                f"ctx-worker: background check failed for {source} {ccsid}: {e}",
                 file=sys.stderr,
             )
     if not failed:
@@ -686,9 +642,20 @@ def _is_stale_window(transcript_path) -> bool:
     return age_s > STALE_WINDOW_DAYS * 86400
 
 
+def _transcript_windows() -> list:
+    """
+    `(harness name, window id, contx session)` for every attached window
+    whose harness keeps a transcript.
+    """
+    return [
+        window for window in all_attached_windows()
+        if get_harness(window[0]).transcripts
+    ]
+
+
 def detach_stale_attached() -> None:
     """
-    Detach every attached Claude or Codex window whose transcript is
+    Detach every attached window with a transcript that is
     stale or missing, removing only the pointer. The session itself is
     untouched and re-attaches on the next `contx refresh`/`attach`.
 
@@ -700,38 +667,21 @@ def detach_stale_attached() -> None:
         return
     workspace = get_workspace_path()
     windows = detached = failed = 0
-    for ccsid, contx_sid in all_attached_ccsid_pairs():
+    for source, ccsid, contx_sid in _transcript_windows():
         windows += 1
         try:
-            transcript_path = claude_transcript_path(ccsid, workspace)
+            transcript_path = get_harness(source).transcript_path(ccsid, workspace)
             if _is_stale_window(transcript_path):
-                detach_window(ccsid, contx_sid, source="claude")
+                detach_window(ccsid, contx_sid, source)
                 detached += 1
         except Exception as e:
             failed += 1
             rtlog.tally(
                 "ctx.stale_sweep", STALE_SWEEP_LOG_S, ok=False,
-                source="claude", window=ccsid, error=str(e)[:300],
+                source=source, window=ccsid, error=str(e)[:300],
             )
             print(
-                f"ctx-worker: stale sweep failed for ccsid={ccsid}: {e}",
-                file=sys.stderr,
-            )
-    for cid, contx_sid in all_attached_codex_session_id_pairs():
-        windows += 1
-        try:
-            transcript_path = codex_transcript_path(cid)
-            if _is_stale_window(transcript_path):
-                detach_window(cid, contx_sid, source="codex")
-                detached += 1
-        except Exception as e:
-            failed += 1
-            rtlog.tally(
-                "ctx.stale_sweep", STALE_SWEEP_LOG_S, ok=False,
-                source="codex", window=cid, error=str(e)[:300],
-            )
-            print(
-                f"ctx-worker: stale sweep failed for codex sid={cid}: {e}",
+                f"ctx-worker: stale sweep failed for {source} {ccsid}: {e}",
                 file=sys.stderr,
             )
     if not failed:
@@ -863,16 +813,9 @@ def _dispatch(
     )
     event_ns = new_cursor_ns
 
-    if source == "codex":
-        new_assistant_texts = extract_codex_excerpt_lines(
-            transcript_lines, effective_cursor_ns,
-        )
-    else:
-        new_assistant_texts = extract_excerpt_lines(
-            transcript_lines, effective_cursor_ns,
-        )
-    if source != "codex":
-        state.record_files(contx_sid, transcript_lines)
+    harness = get_harness(source)
+    new_assistant_texts = harness.excerpt(transcript_lines, effective_cursor_ns)
+    state.record_files(contx_sid, transcript_lines, harness)
     touched_entries = state.load_touched_entries(contx_sid, ccsid)
     touched_lines = [
         f"[Touched] {e['path']}" + (f" — {e['note']}" if e.get("note") else "")
@@ -882,7 +825,9 @@ def _dispatch(
     if target:
         changed_paths = [entry["path"] for entry in touched_entries]
         for line in new_assistant_texts:
-            match = re.match(r"\[(?:Edit|Write|NotebookEdit)\]\s+(\S+)", line)
+            match = re.match(
+                r"\[(?:Edit|Write|NotebookEdit|FileChange)\]\s+(\S+)", line,
+            )
             if match:
                 changed_paths.append(match.group(1))
         repository_paths = touched_repository_paths(
@@ -902,7 +847,7 @@ def _dispatch(
         if job_dir:
             (job_dir / "transcript.txt").write_text(placeholder)
         if has_recognized_transcript_entries(
-            transcript_lines, effective_cursor_ns, source,
+            transcript_lines, effective_cursor_ns, harness,
         ):
             state.advance_marks(counters, mode, new_cursor_ns, by="worker")
             state.write_window_state(contx_sid, counters, ccsid)
@@ -1182,14 +1127,14 @@ def reminder_text(hook_data: dict) -> str:
         return ""
     ccsid = hook_data.get("session_id", "")
     transcript_path = hook_data.get("transcript_path", "")
-    contx_sid = contx_sid_for_ccsid(ccsid) if ccsid else None
+    source, contx_sid = find_window(ccsid) if ccsid else (None, None)
     if not contx_sid or not transcript_path or not Path(transcript_path).exists():
         return ""
     now = time.time()
     last = state.read_window_state(contx_sid, ccsid).get("last_remind_ts", 0)
     if now - last < REMIND_EVERY_S:
         return ""
-    mode = _mode_for(pending_lengths(contx_sid, ccsid, transcript_path))
+    mode = _mode_for(pending_lengths(contx_sid, ccsid, transcript_path, source))
     if mode is None:
         return ""
     state.update_window_state(contx_sid, ccsid, last_remind_ts=now)
@@ -1208,10 +1153,10 @@ def reminder_text(hook_data: dict) -> str:
 
 def hook_run() -> None:
     """
-    Receive Claude/Codex's PreCompact hook data (on stdin) and spawn
-    a background context-manager worker for the firing window
-    (ccsid), if there's enough new content to justify one and the
-    window's target isn't marked high-risk.
+    Receive a harness's PreCompact hook data (on stdin) and spawn
+    a background context-manager worker for the firing window, if there's
+    enough new content to justify one and the window's target isn't marked
+    high-risk.
     """
     try:
         hook_data = json.load(sys.stdin)
@@ -1225,13 +1170,8 @@ def hook_run() -> None:
     ccsid = hook_data.get("session_id", "")
     transcript_path = hook_data.get("transcript_path", "")
 
-    contx_sid = contx_sid_for_ccsid(ccsid) if ccsid else None
-    source = "claude"
-    if not contx_sid and ccsid:
-        contx_sid = contx_sid_for_codex_session_id(ccsid)
-        if contx_sid:
-            hook_data["source"] = "codex"
-            source = "codex"
+    source, contx_sid = find_window(ccsid) if ccsid else (None, None)
+    hook_data["source"] = source
 
     if not contx_sid:
         return

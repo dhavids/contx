@@ -9,7 +9,8 @@ from ...session.start import (
 from ...session.stop import force_stop as force_stop_fn, stop as stop_fn
 from .daemon import Daemon
 from ...session.workflow import SessionWorkflow
-from ...utils.session.resolver import _parse, attached_ccsids, detach, session_file
+from ...harness import current as current_window
+from ...utils.session.resolver import _parse, attached_windows, detach, session_file
 from ...utils.session.trash import restore_from_trash
 from ...utils.paths import session_input
 
@@ -225,10 +226,7 @@ class Session(Run):
         Detach this window from its session without affecting any
         other window still attached to it.
         """
-        window_id = (
-            os.environ.get("CLAUDE_CODE_SESSION_ID", "").strip()
-            or os.environ.get("CODEX_SESSION_ID", "").strip()
-        )
+        _, window_id = current_window()
         sid = detach()
         if not sid:
             self._fail("not attached to any session")
@@ -236,7 +234,7 @@ class Session(Run):
         from ...ctx.state import prune_ctx_state_window
         prune_ctx_state_window(sid, window_id)
 
-        remaining = len(attached_ccsids(sid))
+        remaining = len(attached_windows(sid))
         return {"sid": sid, "remaining": remaining}
 
     def _collapse(self, sid: str, apply: bool) -> None:

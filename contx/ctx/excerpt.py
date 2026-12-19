@@ -1,27 +1,17 @@
 """
-Transcript timestamp parsing, tail reading, per-file tool-call counts and
-new-content excerpt extraction, for both Claude Code (JSONL transcript) and
-Codex (JSONL rollout) sessions.
+Harness-neutral transcript helpers: timestamp parsing, tail reading,
+context-update turn detection and per-file tool-call counts. Each harness
+parses its own entries (contx/harness/).
 """
 import json
 import re
-import shlex
 from datetime import datetime, timezone
 from pathlib import Path
 
-from ..utils.parser.text import extract_useful_lines
 
 MAX_RESULT_CHARS = 100
 # A user prompt is clipped to this; the assistant text around it carries the rest.
 MAX_USER_CHARS = 600
-
-# The input field holding each tool's path, and the field whose length
-# counts as the amount changed
-PATH_FIELDS = {
-    "Read": ("file_path", ""), "Edit": ("file_path", "new_string"),
-    "Write": ("file_path", "content"),
-    "NotebookEdit": ("notebook_path", "new_source"),
-}
 
 
 def ts_ns(stamp) -> int | None:
@@ -136,11 +126,10 @@ def is_context_update_command(command: str) -> bool:
 
 
 def has_recognized_transcript_entries(
-    lines: list, cursor_ns: int, source: str,
+    lines: list, cursor_ns: int, harness,
 ) -> bool:
     """
-    True when any entry after `cursor_ns` is of a type the source's
-    extractor reads.
+    True when any entry after `cursor_ns` is one `harness` reads.
     """
     for line in lines:
         try:
@@ -150,17 +139,7 @@ def has_recognized_transcript_entries(
         entry_ts = ts_ns(entry.get("timestamp"))
         if entry_ts is None or entry_ts <= cursor_ns:
             continue
-        payload = entry.get("payload", {})
-        if source == "codex":
-            if (entry.get("type") == "response_item"
-                    and payload.get("type") == "message"):
-                return True
-            if (entry.get("type") == "event_msg"
-                    and payload.get("type") in (
-                        "user_message", "item_completed", "patch_apply_end",
-                    )):
-                return True
-        elif entry.get("type") in ("assistant", "user"):
+        if harness.recognizes(entry):
             return True
     return False
 
@@ -179,175 +158,6 @@ def user_prompt_line(prompt: str) -> str:
     if len(flat) > MAX_USER_CHARS:
         flat = flat[:MAX_USER_CHARS] + " …"
     return f"[User] {flat}"
-
-
-def extract_excerpt_lines(lines: list, cursor_ns: int) -> list:
-    """
-    Return the user's clipped prompts, assistant prose, Bash commands,
-    file paths and the useful part of their results from transcript
-    lines after `cursor_ns`.
-    """
-    texts = []
-    pending = {}
-    skip_update_turn = False
-    for line in lines:
-        if not line.strip():
-            continue
-        try:
-            entry = json.loads(line)
-        except json.JSONDecodeError:
-            continue
-        entry_type = entry.get("type")
-        content = entry.get("message", {}).get("content", [])
-        if not isinstance(content, list):
-            continue
-        if entry_type == "user":
-            prompt = " ".join(
-                block.get("text", "") for block in content
-                if isinstance(block, dict) and block.get("type") == "text"
-            )
-            if prompt.strip():
-                skip_update_turn = is_context_update_request(prompt)
-        entry_ts = ts_ns(entry.get("timestamp"))
-        if entry_ts is None or entry_ts <= cursor_ns:
-            continue
-        if entry_type == "user" and prompt.strip() and not skip_update_turn:
-            user_line = user_prompt_line(prompt)
-            if user_line:
-                texts.append(user_line)
-        if entry_type == "assistant":
-            for block in content:
-                if not isinstance(block, dict):
-                    continue
-                btype = block.get("type")
-                if btype == "text":
-                    t = block.get("text", "")
-                    if t.strip() and not skip_update_turn:
-                        texts.append(t)
-                elif btype == "tool_use":
-                    name = block.get("name", "")
-                    tool_input = block.get("input", {})
-                    if name == "Bash":
-                        cmd = tool_input.get("command", "")
-                        if (cmd.strip() and not skip_update_turn
-                                and not is_context_update_command(cmd)):
-                            texts.append(f"$ {cmd}")
-                            pending[block.get("id")] = name
-                    elif name in ("Edit", "Write", "Read"):
-                        path = tool_input.get("file_path", "")
-                        if path and (not skip_update_turn or name != "Read"):
-                            texts.append(f"[{name}] {path}")
-                            pending[block.get("id")] = name
-                    elif name == "NotebookEdit":
-                        path = tool_input.get("notebook_path", "")
-                        if path and not skip_update_turn:
-                            texts.append(f"[{name}] {path}")
-                            pending[block.get("id")] = name
-        elif entry_type == "user":
-            for block in content:
-                if not isinstance(block, dict):
-                    continue
-                if block.get("type") != "tool_result":
-                    continue
-                tool_use_id = block.get("tool_use_id")
-                if tool_use_id not in pending:
-                    continue
-                del pending[tool_use_id]
-                result = block.get("content", "")
-                if isinstance(result, list):
-                    result = " ".join(
-                        b.get("text", "") for b in result
-                        if isinstance(b, dict) and b.get("type") == "text"
-                    )
-                if not isinstance(result, str):
-                    continue
-                result = result.strip()
-                if result:
-                    useful = extract_useful_lines(result, MAX_RESULT_CHARS)
-                    texts.append(f"-> {useful}")
-    return texts
-
-
-def extract_codex_excerpt_lines(lines: list, cursor_ns: int) -> list:
-    """
-    Extract assistant messages and file changes from Codex rollouts
-    timestamped after `cursor_ns`.
-    """
-    texts = []
-    skip_update_turn = False
-    for line in lines:
-        try:
-            entry = json.loads(line)
-        except json.JSONDecodeError:
-            continue
-        payload = entry.get("payload", {})
-        if entry.get("type") == "event_msg" and payload.get("type") == "user_message":
-            message = payload.get("message", "")
-            if isinstance(message, str):
-                skip_update_turn = is_context_update_request(message)
-        elif (
-            entry.get("type") == "response_item"
-            and payload.get("type") == "message"
-        ):
-            if payload.get("role") == "user":
-                message = " ".join(
-                    block.get("text", "") for block in payload.get("content", [])
-                    if isinstance(block, dict)
-                    and block.get("type") == "input_text"
-                )
-                if message.strip():
-                    skip_update_turn = is_context_update_request(message)
-        entry_ts = ts_ns(entry.get("timestamp"))
-        if entry_ts is None or entry_ts <= cursor_ns:
-            continue
-        if entry.get("type") == "response_item":
-            if payload.get("type") != "message" or payload.get("role") != "assistant":
-                continue
-            if skip_update_turn:
-                continue
-            for block in payload.get("content", []):
-                if isinstance(block, dict) and block.get("type") == "output_text":
-                    value = block.get("text", "")
-                    if value.strip():
-                        texts.append(value)
-            continue
-        if entry.get("type") != "event_msg":
-            continue
-        if payload.get("type") == "patch_apply_end" and payload.get("success"):
-            for path in payload.get("changes", {}):
-                texts.append(f"[FileChange] {path}")
-            continue
-        if payload.get("type") != "item_completed":
-            continue
-        item = payload.get("item", {})
-        item_type = item.get("type")
-        if item_type == "AgentMessage":
-            if skip_update_turn:
-                continue
-            for block in item.get("content", []):
-                if isinstance(block, dict) and block.get("type") == "text":
-                    value = block.get("text", "")
-                    if value.strip():
-                        texts.append(value)
-        elif item_type == "CommandExecution":
-            command = item.get("command", [])
-            include_command = (
-                not skip_update_turn
-                and not (isinstance(command, list) and command
-                         and is_context_update_command(shlex.join(command)))
-            )
-            if include_command and isinstance(command, list) and command:
-                texts.append(f"$ {shlex.join(command)}")
-            if include_command:
-                result = item.get("aggregated_output", "")
-                if isinstance(result, str) and result.strip():
-                    texts.append(
-                        f"-> {extract_useful_lines(result, MAX_RESULT_CHARS)}"
-                    )
-        elif item_type == "FileChange":
-            for path in item.get("changes", {}):
-                texts.append(f"[FileChange] {path}")
-    return texts
 
 
 def _stamp_at(handle, offset: int):
@@ -412,10 +222,10 @@ def read_end(path, size: int = 1024 * 1024) -> list:
         return handle.read().decode("utf-8", "replace").splitlines()
 
 
-def tally_files(lines: list, after_ns: int) -> tuple:
+def tally_files(lines: list, after_ns: int, harness) -> tuple:
     """
-    Count the file tool calls in transcript `lines` newer than `after_ns`;
-    returns (per-file counts, newest timestamp seen).
+    Count `harness`'s file tool calls in transcript `lines` newer than
+    `after_ns`; returns (per-file counts, newest timestamp seen).
     """
     found = {}
     newest = after_ns
@@ -424,28 +234,18 @@ def tally_files(lines: list, after_ns: int) -> tuple:
             entry = json.loads(line)
         except json.JSONDecodeError:
             continue
-        if entry.get("type") != "assistant":
-            continue
         stamp = ts_ns(entry.get("timestamp"))
-        content = entry.get("message", {}).get("content", [])
-        if stamp is None or stamp <= after_ns or not isinstance(content, list):
+        if stamp is None or stamp <= after_ns:
             continue
-        for block in content:
-            if not isinstance(block, dict) or block.get("type") != "tool_use":
-                continue
-            fields = PATH_FIELDS.get(block.get("name"))
-            tool_input = block.get("input", {})
-            path = tool_input.get(fields[0], "") if fields else ""
-            if not path:
-                continue
+        for path, is_read, chars in harness.file_uses(entry):
             row = found.setdefault(
                 path, {"reads": 0, "edits": 0, "chars": 0, "last_ns": 0},
             )
-            if block["name"] == "Read":
+            if is_read:
                 row["reads"] += 1
             else:
                 row["edits"] += 1
-                row["chars"] += len(str(tool_input.get(fields[1], "")))
+                row["chars"] += chars
             row["last_ns"] = max(row["last_ns"], stamp)
             newest = max(newest, stamp)
     return found, newest

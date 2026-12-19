@@ -2,16 +2,12 @@
 Manual context and record updates: print the target files and rules,
 then record the result of the edit.
 """
-import os
 import sys
 import time
 
 from . import state
 from .dispatch import read_opencode_status_detail
-from .excerpt import (
-    extract_codex_excerpt_lines, extract_excerpt_lines, last_attach_ts_ns,
-    latest_event_ns, read_after, read_end,
-)
+from .excerpt import last_attach_ts_ns, latest_event_ns, read_after, read_end
 from .origin import branch_origin, missing_tags, next_tags
 from .records import apply_record_output, bullet_key, validate_output
 from .templates import (
@@ -22,13 +18,9 @@ from ..utils.constants import REPOSITORY_HEADINGS
 from ..utils.io.filelock import file_lock
 from ..utils.log import rtlog
 from ..utils.memory.records import resolve_memory_target
-from ..utils.paths import (
-    claude_transcript_path, codex_transcript_path, context_path,
-    ctx_state_lock_path, get_workspace_path,
-)
-from ..utils.session.resolver import (
-    _parse, contx_sid_for_ccsid, contx_sid_for_codex_session_id, session_file,
-)
+from ..harness import current as current_window, get as get_harness
+from ..utils.paths import context_path, ctx_state_lock_path, get_workspace_path
+from ..utils.session.resolver import _parse, contx_sid_for_window, session_file
 
 
 def _window():
@@ -36,18 +28,12 @@ def _window():
     The calling window's (ccsid, source, contx session id); exits when
     it is not attached.
     """
-    ccsid = os.environ.get("CLAUDE_CODE_SESSION_ID", "").strip()
-    source = "claude"
-    if not ccsid:
-        ccsid = os.environ.get("CODEX_SESSION_ID", "").strip()
-        source = "codex"
-    if not ccsid:
-        print("No Claude or Codex session ID — run this from an attached window")
+    harness, ccsid = current_window()
+    if not harness:
+        print("No harness window id — run this from an attached window")
         sys.exit(1)
-    contx_sid = (
-        contx_sid_for_codex_session_id(ccsid) if source == "codex"
-        else contx_sid_for_ccsid(ccsid)
-    )
+    source = harness.name
+    contx_sid = contx_sid_for_window(source, ccsid)
     if not contx_sid:
         print("No contx session attached to this window — run `contx attach` first")
         sys.exit(1)
@@ -77,8 +63,7 @@ def write_transcript(
     the ceiling the update will move the marks to.
     """
     transcript = (
-        codex_transcript_path(ccsid) if source == "codex"
-        else claude_transcript_path(ccsid, get_workspace_path())
+        get_harness(source).transcript_path(ccsid, get_workspace_path())
     )
     target = transcript_file(contx_sid)
     if transcript is None or not transcript.exists():
@@ -92,11 +77,9 @@ def write_transcript(
     mark = max(
         state.mark_ns(counters, mode), last_attach_ts_ns(lines, contx_sid),
     )
-    texts = (
-        extract_codex_excerpt_lines(lines, mark) if source == "codex"
-        else extract_excerpt_lines(lines, mark)
-    )
-    state.record_files(contx_sid, lines)
+    harness = get_harness(source)
+    texts = harness.excerpt(lines, mark)
+    state.record_files(contx_sid, lines, harness)
     texts += [
         f"[Touched] {e['path']}" + (f" — {e['note']}" if e.get("note") else "")
         for e in state.load_touched_entries(contx_sid, ccsid)
@@ -266,8 +249,7 @@ def done(error: str = None, force: bool = False) -> None:
     ceiling = ctx_state_data.get("manual_ceiling_ns")
     if ceiling is None:
         transcript = (
-            codex_transcript_path(ccsid) if source == "codex"
-            else claude_transcript_path(ccsid, get_workspace_path())
+            get_harness(source).transcript_path(ccsid, get_workspace_path())
         )
         if transcript is not None and transcript.exists():
             ceiling = latest_event_ns(read_end(transcript))

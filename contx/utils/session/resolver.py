@@ -7,11 +7,9 @@ import time
 from pathlib import Path
 
 from ..paths import SESSIONS_DIR
+from ...harness import HARNESSES, current, get as get_harness
 
 SESSION_INDEX_DIR = SESSIONS_DIR / "_index"
-BY_CCSID_DIR = SESSION_INDEX_DIR / "claude"
-BY_OPENCODE_RUN_ID_DIR = SESSION_INDEX_DIR / "opencode"
-BY_CODEX_SESSION_ID_DIR = SESSION_INDEX_DIR / "codex"
 
 
 # Session Files
@@ -60,51 +58,48 @@ def session_label(session_id: str) -> str:
 
 # Window Anchors
 
-def ccsid_pointer(ccsid: str) -> Path:
-    return _pointer(BY_CCSID_DIR, ccsid)
-
-
-def opencode_run_id_pointer(oid: str) -> Path:
-    return _pointer(BY_OPENCODE_RUN_ID_DIR, oid)
-
-
-def codex_session_id_pointer(cid: str) -> Path:
-    return _pointer(BY_CODEX_SESSION_ID_DIR, cid)
-
-
-def _pointer(directory: Path, name: str) -> Path:
-    return directory / name
-
-
-def _detached_marker(directory: Path, token: str) -> Path:
-    return directory.parent / f"{directory.name}_detached" / token
-
-
-def contx_sid_for_codex_session_id(cid: str) -> str | None:
+def window_dir(harness: str) -> Path:
     """
-    Resolve the contx session attached to a Codex session.
+    The pointer directory holding `harness`'s attached windows.
     """
-    if not cid:
+    return SESSION_INDEX_DIR / harness
+
+
+def window_pointer(harness: str, window_id: str) -> Path:
+    """
+    The pointer file naming the contx session a window is attached to.
+    """
+    return window_dir(harness) / window_id
+
+
+def contx_sid_for_window(harness: str, window_id: str) -> str | None:
+    """
+    The contx session a window is attached to, or None.
+    """
+    if not window_id:
         return None
-    ptr = codex_session_id_pointer(cid)
-    return ptr.read_text().strip() or None if ptr.exists() else None
+    ptr = window_pointer(harness, window_id)
+    return (ptr.read_text().strip() or None) if ptr.exists() else None
+
+
+def find_window(window_id: str) -> tuple:
+    """
+    `(harness name, contx session)` for an attached window id, searching
+    every harness, or `(None, None)` when no harness has it attached.
+    """
+    for harness in HARNESSES:
+        sid = contx_sid_for_window(harness.name, window_id)
+        if sid:
+            return harness.name, sid
+    return None, None
 
 
 def mint_session_id() -> str:
     return secrets.token_hex(3)
 
 
-def contx_sid_for_ccsid(ccsid: str) -> str | None:
-    """
-    Resolve the contx session id a given ccsid is attached to, via its
-    by_ccsid/<ccsid> pointer.
-    """
-    if not ccsid:
-        return None
-    ptr = ccsid_pointer(ccsid)
-    if ptr.exists():
-        return ptr.read_text().strip() or None
-    return None
+def _detached_marker(harness: str, window_id: str) -> Path:
+    return SESSION_INDEX_DIR / f"{harness}_detached" / window_id
 
 
 def list_sessions() -> list:
@@ -112,18 +107,13 @@ def list_sessions() -> list:
     Return session records with ownership for the current window.
     """
     out = []
-    cur_ccsid = os.environ.get("CLAUDE_CODE_SESSION_ID", "")
-    cur_oid = os.environ.get("OPENCODE_RUN_ID", "")
-    cur_cid = os.environ.get("CODEX_SESSION_ID", "")
+    windows = [(h.session_key, h.window_id()) for h in HARNESSES if h.window_id()]
     if SESSIONS_DIR.exists():
         for sf in session_files():
             d = _parse(sf)
             sid = d.get("session_id") or sf.stem
             d["session_id"] = sid
-            owned_by_ccsid = (cur_ccsid and d.get("claude_session_id") == cur_ccsid)
-            owned_by_oid = (cur_oid and d.get("opencode_run_id") == cur_oid)
-            owned_by_cid = (cur_cid and d.get("codex_session_id") == cur_cid)
-            d["owned_by_current"] = owned_by_ccsid or owned_by_oid or owned_by_cid
+            d["owned_by_current"] = any(d.get(key) == wid for key, wid in windows)
             out.append(d)
     return out
 
@@ -151,22 +141,20 @@ def taken_message(project_id: str, session_ids: list) -> str:
     )
 
 
-def _rebind_stale_anchor(
-    sid: str, token: str, pointer_dir: Path, pointer_fn, session_key: str,
-) -> None:
+def _rebind_stale_anchor(sid: str, harness, window_id: str) -> None:
     """
-    Point `token`'s anchor at `sid` and record it in the session file.
+    Point `window_id`'s anchor at `sid` and record it in the session file.
     """
-    ptr = pointer_fn(token)
+    ptr = window_pointer(harness.name, window_id)
     current = ptr.read_text().strip() if ptr.exists() else None
     if current != sid:
-        pointer_dir.mkdir(parents=True, exist_ok=True)
+        ptr.parent.mkdir(parents=True, exist_ok=True)
         ptr.write_text(sid)
-    _detached_marker(pointer_dir, token).unlink(missing_ok=True)
+    _detached_marker(harness.name, window_id).unlink(missing_ok=True)
     sf = session_file(sid)
     d = _parse(sf)
-    if d.get(session_key) != token:
-        d[session_key] = token
+    if d.get(harness.session_key) != window_id:
+        d[harness.session_key] = window_id
         _write(sf, d)
 
 
@@ -196,184 +184,132 @@ def resolve(mode: str) -> tuple:
     Resolve the current contx session, minting one in start mode.
     """
     env_sid = os.environ.get("SESSION_ID", "").strip()
-    ccsid = os.environ.get("CLAUDE_CODE_SESSION_ID", "").strip()
-    cid = os.environ.get("CODEX_SESSION_ID", "").strip()
+    windows = [(h, h.window_id()) for h in HARNESSES if h.window_id()]
 
     if env_sid:
         sf = session_file(env_sid)
         if sf.exists():
-            # Keep the ccsid/codex anchor from going stale behind SESSION_ID.
-            if ccsid:
-                _rebind_stale_anchor(
-                    env_sid, ccsid, BY_CCSID_DIR, ccsid_pointer,
-                    "claude_session_id",
-                )
-            if cid:
-                _rebind_stale_anchor(
-                    env_sid, cid, BY_CODEX_SESSION_ID_DIR, codex_session_id_pointer,
-                    "codex_session_id",
-                )
+            # Keep each window anchor from going stale behind SESSION_ID.
+            for harness, window_id in windows:
+                if harness.name != "opencode":
+                    _rebind_stale_anchor(env_sid, harness, window_id)
             return env_sid, sf, "env"
 
-    if ccsid:
-        ptr = ccsid_pointer(ccsid)
-        if ptr.exists():
-            sid = ptr.read_text().strip()
-            sf = session_file(sid)
-            if sf.exists():
-                return sid, sf, "ccsid"
-            # stale pointer; clean it
-            ptr.unlink(missing_ok=True)
-
-    oid = os.environ.get("OPENCODE_RUN_ID", "").strip()
-    if oid:
-        ptr = opencode_run_id_pointer(oid)
-        if ptr.exists():
-            sid = ptr.read_text().strip()
-            sf = session_file(sid)
-            if sf.exists():
-                return sid, sf, "opencode_run_id"
-            # stale pointer; clean it
-            ptr.unlink(missing_ok=True)
-
-    if cid:
-        ptr = codex_session_id_pointer(cid)
-        if ptr.exists():
-            sid = ptr.read_text().strip()
-            sf = session_file(sid)
-            if sf.exists():
-                return sid, sf, "codex_session_id"
-            ptr.unlink(missing_ok=True)
+    for harness, window_id in windows:
+        ptr = window_pointer(harness.name, window_id)
+        if not ptr.exists():
+            continue
+        sid = ptr.read_text().strip()
+        sf = session_file(sid)
+        if sf.exists():
+            return sid, sf, harness.session_key
+        # A pointer to a removed session is stale
+        ptr.unlink(missing_ok=True)
 
     # Reattach a resumed window to the session that last held it
     if mode == "refresh":
-        anchors = (
-            (ccsid, "claude_session_id", BY_CCSID_DIR, ccsid_pointer),
-            (cid, "codex_session_id", BY_CODEX_SESSION_ID_DIR, codex_session_id_pointer),
-        )
-        for token, key, directory, pointer_fn in anchors:
-            if not token or _detached_marker(directory, token).exists():
+        for harness, window_id in windows:
+            if _detached_marker(harness.name, window_id).exists():
                 continue
-            sid = _last_holder(key, token)
+            sid = _last_holder(harness.session_key, window_id)
             if sid:
-                _rebind_stale_anchor(sid, token, directory, pointer_fn, key)
+                _rebind_stale_anchor(sid, harness, window_id)
                 return sid, session_file(sid), "last_window"
 
     if mode == "start":
         sid = mint_session_id()
-        sf = session_file(sid)
-        data = {
-            "session_id": sid,
-            "claude_session_id": ccsid,
-            "opencode_run_id": oid,
-            "codex_session_id": cid,
-            "started": time.strftime("%Y-%m-%dT%H:%M:%S"),
-        }
-        _write(sf, data)
-        if ccsid:
-            BY_CCSID_DIR.mkdir(parents=True, exist_ok=True)
-            ccsid_pointer(ccsid).write_text(sid)
-            _detached_marker(BY_CCSID_DIR, ccsid).unlink(missing_ok=True)
-        if oid:
-            BY_OPENCODE_RUN_ID_DIR.mkdir(parents=True, exist_ok=True)
-            opencode_run_id_pointer(oid).write_text(sid)
-        if cid:
-            BY_CODEX_SESSION_ID_DIR.mkdir(parents=True, exist_ok=True)
-            codex_session_id_pointer(cid).write_text(sid)
-            _detached_marker(BY_CODEX_SESSION_ID_DIR, cid).unlink(missing_ok=True)
-        return sid, sf, "minted"
+        return sid, write_new_session(sid), "minted"
 
     return None, None, "missing"
 
 
+def write_new_session(sid: str, **fields) -> Path:
+    """
+    Write a new `.session` file for `sid` recording this process's window
+    ids plus `fields`, and point each of those windows at it.
+    """
+    sf = session_file(sid)
+    data = {"session_id": sid}
+    data.update({h.session_key: h.window_id() for h in HARNESSES})
+    data["started"] = time.strftime("%Y-%m-%dT%H:%M:%S")
+    data.update(fields)
+    _write(sf, data)
+    for harness in HARNESSES:
+        window_id = harness.window_id()
+        if not window_id:
+            continue
+        ptr = window_pointer(harness.name, window_id)
+        ptr.parent.mkdir(parents=True, exist_ok=True)
+        ptr.write_text(sid)
+        _detached_marker(harness.name, window_id).unlink(missing_ok=True)
+    return sf
+
+
 # Anchor Binding
 
-def _bind_anchor(
-    target_sid: str,
-    env_value: str,
-    pointer_dir: Path,
-    pointer_path: Path,
-    session_key: str,
-) -> str | None:
+def _bind_anchor(target_sid: str, harness, window_id: str) -> str | None:
     """
-    Point an environment anchor at target_sid, releasing it from its
+    Point a window's anchor at target_sid, releasing it from its
     previous session, whose id is returned.
     """
-    if not env_value:
-        return None
-    pointer_dir.mkdir(parents=True, exist_ok=True)
-
-    # Release current anchor from any session it currently points at (1-1 the other way)
+    ptr = window_pointer(harness.name, window_id)
+    ptr.parent.mkdir(parents=True, exist_ok=True)
     prev_sid = None
-    if pointer_path.exists():
-        prev_sid = pointer_path.read_text().strip()
+    if ptr.exists():
+        prev_sid = ptr.read_text().strip()
         if prev_sid and prev_sid != target_sid:
             prev_sf = session_file(prev_sid)
             if prev_sf.exists():
                 d = _parse(prev_sf)
-                d[session_key] = ""
+                d[harness.session_key] = ""
                 _write(prev_sf, d)
-
-    # Write new pointer
-    pointer_path.write_text(target_sid)
-    _detached_marker(pointer_dir, env_value).unlink(missing_ok=True)
+    ptr.write_text(target_sid)
+    _detached_marker(harness.name, window_id).unlink(missing_ok=True)
     return prev_sid
 
 
-def _clear_anchor(target_sid: str, pointer_dir: Path):
+def clear_anchors(target_sid: str, harness: str = None) -> None:
     """
-    Remove any pointer under pointer_dir that currently references target_sid.
+    Remove every window pointer referencing target_sid, for one harness or
+    all of them.
     """
-    if not pointer_dir.exists():
-        return
-    for ptr in pointer_dir.iterdir():
-        if ptr.is_file() and ptr.read_text().strip() == target_sid:
-            ptr.unlink(missing_ok=True)
+    names = [harness] if harness else [h.name for h in HARNESSES]
+    for name in names:
+        directory = window_dir(name)
+        if not directory.exists():
+            continue
+        for ptr in directory.iterdir():
+            if ptr.is_file() and ptr.read_text().strip() == target_sid:
+                ptr.unlink(missing_ok=True)
 
 
-def attached_ccsids(session_id: str) -> list:
+def attached_windows(session_id: str, harness: str = None) -> list:
     """
-    Return every ccsid whose by_ccsid pointer currently targets session_id.
+    `(harness name, window id)` for every window attached to session_id,
+    for one harness or all of them.
     """
-    if not BY_CCSID_DIR.exists():
-        return []
     return [
-        p.name for p in BY_CCSID_DIR.iterdir()
-        if p.is_file() and p.read_text().strip() == session_id
+        (name, window_id) for name, window_id, sid in all_attached_windows(harness)
+        if sid == session_id
     ]
 
 
-def all_attached_ccsid_pairs() -> list:
+def all_attached_windows(harness: str = None) -> list:
     """
-    Return (ccsid, contx_sid) for every attached Claude window.
+    `(harness name, window id, contx session)` for every attached window,
+    for one harness or all of them.
     """
-    if not BY_CCSID_DIR.exists():
-        return []
-    pairs = []
-    for p in BY_CCSID_DIR.iterdir():
-        if not p.is_file():
+    names = [harness] if harness else [h.name for h in HARNESSES]
+    found = []
+    for name in names:
+        directory = window_dir(name)
+        if not directory.exists():
             continue
-        sid = p.read_text().strip()
-        if sid:
-            pairs.append((p.name, sid))
-    return pairs
-
-
-def all_attached_codex_session_id_pairs() -> list:
-    """
-    Return (codex_session_id, contx_sid) for every currently-attached
-    Codex window, across every contx session.
-    """
-    if not BY_CODEX_SESSION_ID_DIR.exists():
-        return []
-    pairs = []
-    for p in BY_CODEX_SESSION_ID_DIR.iterdir():
-        if not p.is_file():
-            continue
-        sid = p.read_text().strip()
-        if sid:
-            pairs.append((p.name, sid))
-    return pairs
+        for ptr in directory.iterdir():
+            sid = ptr.read_text().strip() if ptr.is_file() else ""
+            if sid:
+                found.append((name, ptr.name, sid))
+    return found
 
 
 # Attach Targets
@@ -529,57 +465,23 @@ def resolve_session_or_exit(token: str, print_known_on_none: bool = False) -> st
 
 def attach(target_sid: str) -> tuple:
     """
-    Bind a session to the caller's Claude, OpenCode, or Codex identity.
+    Bind a session to the caller's harness window, or to the caller's
+    parent process outside every harness.
     """
-    ccsid = os.environ.get("CLAUDE_CODE_SESSION_ID", "").strip()
-    oid = os.environ.get("OPENCODE_RUN_ID", "").strip()
-    cid = os.environ.get("CODEX_SESSION_ID", "").strip()
     sf = session_file(target_sid)
     if not sf.exists():
         raise FileNotFoundError(f"session not found: {target_sid}")
-
     d = _parse(sf)
+    harness, window_id = current()
     prev_sid = None
-
-    if ccsid:
-        prev_sid = _bind_anchor(
-            target_sid, ccsid, BY_CCSID_DIR,
-            ccsid_pointer(ccsid), "claude_session_id",
-        )
-        _clear_anchor(target_sid, BY_OPENCODE_RUN_ID_DIR)
-        _clear_anchor(target_sid, BY_CODEX_SESSION_ID_DIR)
-        d["claude_session_id"] = ccsid
-        d["opencode_run_id"] = ""
-        d["codex_session_id"] = ""
-    elif oid:
-        prev_sid = _bind_anchor(
-            target_sid, oid, BY_OPENCODE_RUN_ID_DIR,
-            opencode_run_id_pointer(oid), "opencode_run_id",
-        )
-        _clear_anchor(target_sid, BY_CCSID_DIR)
-        _clear_anchor(target_sid, BY_CODEX_SESSION_ID_DIR)
-        d["opencode_run_id"] = oid
-        d["claude_session_id"] = ""
-        d["codex_session_id"] = ""
-    elif cid:
-        prev_sid = _bind_anchor(
-            target_sid, cid, BY_CODEX_SESSION_ID_DIR,
-            codex_session_id_pointer(cid), "codex_session_id",
-        )
-        _clear_anchor(target_sid, BY_CCSID_DIR)
-        _clear_anchor(target_sid, BY_OPENCODE_RUN_ID_DIR)
-        d["codex_session_id"] = cid
-        d["claude_session_id"] = ""
-        d["opencode_run_id"] = ""
-    else:
-        _clear_anchor(target_sid, BY_CCSID_DIR)
-        _clear_anchor(target_sid, BY_OPENCODE_RUN_ID_DIR)
-        _clear_anchor(target_sid, BY_CODEX_SESSION_ID_DIR)
-        d["claude_session_id"] = ""
-        d["opencode_run_id"] = ""
-        d["codex_session_id"] = ""
+    if harness:
+        prev_sid = _bind_anchor(target_sid, harness, window_id)
+    for other in HARNESSES:
+        if other is not harness:
+            clear_anchors(target_sid, other.name)
+        d[other.session_key] = window_id if other is harness else ""
+    if not harness:
         d["attached_ppid"] = str(os.getppid())
-
     d["last_attach"] = time.strftime("%Y-%m-%dT%H:%M:%S")
     _write(sf, d)
     return target_sid, sf, prev_sid
@@ -587,78 +489,48 @@ def attach(target_sid: str) -> tuple:
 
 def detach() -> str | None:
     """
-    Release the caller's session pointer and return its contx session ID.
+    Release the caller's window pointer and return its contx session ID.
     """
-    ccsid = os.environ.get("CLAUDE_CODE_SESSION_ID", "").strip()
-    oid = os.environ.get("OPENCODE_RUN_ID", "").strip()
-    cid = os.environ.get("CODEX_SESSION_ID", "").strip()
-
+    windows = [(h, h.window_id()) for h in HARNESSES if h.window_id()]
     sid = None
-    if ccsid:
-        ptr = ccsid_pointer(ccsid)
+    for harness, window_id in windows:
+        ptr = window_pointer(harness.name, window_id)
         if ptr.exists():
-            sid = ptr.read_text().strip()
-            ptr.unlink(missing_ok=True)
-    if not sid and oid:
-        ptr = opencode_run_id_pointer(oid)
-        if ptr.exists():
-            sid = ptr.read_text().strip()
-            ptr.unlink(missing_ok=True)
-    if not sid and cid:
-        ptr = codex_session_id_pointer(cid)
-        if ptr.exists():
-            sid = ptr.read_text().strip()
+            sid = sid or ptr.read_text().strip()
             ptr.unlink(missing_ok=True)
     if not sid:
         return None
-
     # Keep refresh from reattaching a window the user detached
-    for token, directory in (
-        (ccsid, BY_CCSID_DIR), (cid, BY_CODEX_SESSION_ID_DIR),
-    ):
-        if token:
-            marker = _detached_marker(directory, token)
-            marker.parent.mkdir(parents=True, exist_ok=True)
-            marker.touch()
-
-    sf = session_file(sid)
-    if sf.exists():
-        d = _parse(sf)
-        if ccsid and d.get("claude_session_id") == ccsid:
-            d["last_claude_session_id"] = ccsid
-            remaining = [c for c in attached_ccsids(sid) if c != ccsid]
-            d["claude_session_id"] = remaining[-1] if remaining else ""
-        if oid and d.get("opencode_run_id") == oid:
-            d["opencode_run_id"] = ""
-        if cid and d.get("codex_session_id") == cid:
-            d["last_codex_session_id"] = cid
-            d["codex_session_id"] = ""
-        _write(sf, d)
+    for harness, window_id in windows:
+        marker = _detached_marker(harness.name, window_id)
+        marker.parent.mkdir(parents=True, exist_ok=True)
+        marker.touch()
+    for harness, window_id in windows:
+        _forget_window(sid, harness, window_id)
     return sid
 
 
-def detach_window(window_id: str, contx_sid: str, source: str = "claude") -> None:
+def detach_window(window_id: str, contx_sid: str, harness: str) -> None:
     """
-    Release one known (ccsid or codex session id, contx session)
-    attachment: unlink its pointer and clear it from the session's
-    current-window field if it was the one recorded there.
+    Release one known window attachment: unlink its pointer and clear it
+    from the session's current-window field if it was recorded there.
     """
-    ptr = (
-        ccsid_pointer(window_id) if source == "claude"
-        else codex_session_id_pointer(window_id)
-    )
-    ptr.unlink(missing_ok=True)
+    window_pointer(harness, window_id).unlink(missing_ok=True)
+    _forget_window(contx_sid, get_harness(harness), window_id)
 
+
+def _forget_window(contx_sid: str, harness, window_id: str) -> None:
     sf = session_file(contx_sid)
     if not sf.exists():
         return
     d = _parse(sf)
-    d[f"last_{source}_session_id"] = window_id
-    if source == "claude" and d.get("claude_session_id") == window_id:
-        remaining = [c for c in attached_ccsids(contx_sid) if c != window_id]
-        d["claude_session_id"] = remaining[-1] if remaining else ""
-    elif source == "codex" and d.get("codex_session_id") == window_id:
-        d["codex_session_id"] = ""
+    if d.get(harness.session_key) != window_id:
+        return
+    d[f"last_{harness.session_key}"] = window_id
+    remaining = [
+        w for _, w in attached_windows(contx_sid, harness.name) if w != window_id
+    ]
+    d[harness.session_key] = remaining[-1] if remaining else ""
     _write(sf, d)
 
 
@@ -741,10 +613,4 @@ def remove_session(session_id: str):
     sf = session_file(session_id)
     if sf.exists():
         sf.unlink(missing_ok=True)
-    for pointer_dir in (
-        BY_CCSID_DIR, BY_OPENCODE_RUN_ID_DIR, BY_CODEX_SESSION_ID_DIR,
-    ):
-        if pointer_dir.exists():
-            for ptr in pointer_dir.iterdir():
-                if ptr.is_file() and ptr.read_text().strip() == session_id:
-                    ptr.unlink(missing_ok=True)
+    clear_anchors(session_id)

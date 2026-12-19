@@ -8,12 +8,9 @@ import time
 from . import state
 from .dispatch import _pending_excerpt_len, _window_lines
 from ..utils import config_keys
-from ..utils.paths import (
-    claude_transcript_path, codex_transcript_path, get_workspace_path,
-)
-from ..utils.session.resolver import (
-    all_attached_codex_session_id_pairs, attached_ccsids,
-)
+from ..harness import get as get_harness
+from ..utils.paths import get_workspace_path
+from ..utils.session.resolver import attached_windows
 
 
 def check_switch(session_id: str, force: bool = False) -> None:
@@ -55,13 +52,8 @@ def reset_windows(session_id: str) -> None:
 def _pending(session_id: str) -> list:
     workspace = get_workspace_path()
     windows = [
-        (ccsid, "claude", claude_transcript_path(ccsid, workspace))
-        for ccsid in attached_ccsids(session_id)
-    ]
-    windows += [
-        (cid, "codex", codex_transcript_path(cid))
-        for cid, sid in all_attached_codex_session_id_pairs()
-        if sid == session_id
+        (window_id, name, get_harness(name).transcript_path(window_id, workspace))
+        for name, window_id in attached_windows(session_id)
     ]
     pending = []
     for window_id, source, path in windows:

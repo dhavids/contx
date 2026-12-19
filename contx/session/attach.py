@@ -1,7 +1,7 @@
-import os
 import sys
 
 from .orientation import print_orientation
+from ..harness import current as current_window
 from ..utils.session.resolver import (
     _parse, print_known_sessions, resolve_session_or_exit,
     session_file, update_session_field,
@@ -50,13 +50,10 @@ def attach(session, target_session_id: str = None) -> None:
         for field in ("research", "area", "child"):
             update_session_field(sid, field, "")
 
-    ccsid = os.environ.get("CLAUDE_CODE_SESSION_ID", "").strip()
-    cid = os.environ.get("CODEX_SESSION_ID", "").strip()
-    if ccsid or cid:
+    harness, window_id = current_window()
+    if harness and harness.transcripts:
         from ..ctx.state import register_ctx_state_window
-        register_ctx_state_window(
-            sid, ccsid or cid, harness="claude" if ccsid else "codex",
-        )
+        register_ctx_state_window(sid, window_id, harness=harness.name)
 
     cp = context_path(sid)
 

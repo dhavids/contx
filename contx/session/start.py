@@ -1,4 +1,3 @@
-import os
 import sys
 import time
 
@@ -7,12 +6,9 @@ from ..utils.paths import (
     _read_config, context_path, get_workspace_config, session_dir,
 )
 from ..utils.session.resolver import (
-    resolve, update_session_field,
-    session_file as _sf, ccsid_pointer, _write as _sr_write,
-    BY_CCSID_DIR, BY_OPENCODE_RUN_ID_DIR,
-    BY_CODEX_SESSION_ID_DIR, codex_session_id_pointer,
+    resolve, update_session_field, session_file as _sf, clear_anchors,
     list_sessions, _parse, mint_session_id, project_sessions, taken_message,
-    opencode_run_id_pointer, _clear_anchor, set_session_identity,
+    set_session_identity, write_new_session,
 )
 from ..utils.session.resolver import attach as _attach_pointer
 from ..utils.memory.records import ensure_project_exists, resolve_memory_target
@@ -36,39 +32,10 @@ def _mint_from(old_sid, parent_sid=None):
 
     Return the new session ID and path.
     """
-    _clear_anchor(old_sid, BY_CCSID_DIR)
-    _clear_anchor(old_sid, BY_OPENCODE_RUN_ID_DIR)
-    _clear_anchor(old_sid, BY_CODEX_SESSION_ID_DIR)
-    ccsid_env = os.environ.get(
-        "CLAUDE_CODE_SESSION_ID", "",
-    ).strip()
-    oid_env = os.environ.get(
-        "OPENCODE_RUN_ID", "",
-    ).strip()
-    cid_env = os.environ.get("CODEX_SESSION_ID", "").strip()
+    clear_anchors(old_sid)
     new_sid = mint_session_id()
-    new_path = _sf(new_sid)
-    data = {
-        "session_id": new_sid,
-        "claude_session_id": ccsid_env,
-        "opencode_run_id": oid_env,
-        "codex_session_id": cid_env,
-        "started": time.strftime("%Y-%m-%dT%H:%M:%S"),
-    }
-    if parent_sid is not None:
-        data["parent_session_id"] = parent_sid
-    _sr_write(new_path, data)
-    if ccsid_env:
-        BY_CCSID_DIR.mkdir(parents=True, exist_ok=True)
-        ccsid_pointer(ccsid_env).write_text(new_sid)
-    if oid_env:
-        BY_OPENCODE_RUN_ID_DIR.mkdir(
-            parents=True, exist_ok=True,
-        )
-        opencode_run_id_pointer(oid_env).write_text(new_sid)
-    if cid_env:
-        BY_CODEX_SESSION_ID_DIR.mkdir(parents=True, exist_ok=True)
-        codex_session_id_pointer(cid_env).write_text(new_sid)
+    fields = {} if parent_sid is None else {"parent_session_id": parent_sid}
+    new_path = write_new_session(new_sid, **fields)
     return new_sid, new_path
 
 
@@ -132,20 +99,7 @@ def start(
         if sf_path.exists():
             session_path = sf_path
         else:
-            ccsid = os.environ.get("CLAUDE_CODE_SESSION_ID", "").strip()
-            cid = os.environ.get("CODEX_SESSION_ID", "").strip()
-            _sr_write(sf_path, {
-                "session_id": session_id,
-                "claude_session_id": ccsid,
-                "codex_session_id": cid,
-                "started": time.strftime("%Y-%m-%dT%H:%M:%S"),
-            })
-            if ccsid:
-                BY_CCSID_DIR.mkdir(parents=True, exist_ok=True)
-                ccsid_pointer(ccsid).write_text(session_id)
-            if cid:
-                BY_CODEX_SESSION_ID_DIR.mkdir(parents=True, exist_ok=True)
-                codex_session_id_pointer(cid).write_text(session_id)
+            write_new_session(session_id)
             session_path = sf_path
     else:
         session_id, session_path = _start_session(project_id)
