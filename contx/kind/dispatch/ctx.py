@@ -51,8 +51,14 @@ class Ctx(Dispatch, Wait):
             "examples": ["", "docs"],
         },
         "get": {
-            "usage": "[template [subproject]|transcript|hook|remind]",
+            "usage": "[template [subproject]|transcript|export [<target>] [update]|"
+                     "hook|remind]",
             "args": [
+                ("export", "print the context in a portable form for a web "
+                           "chat or another harness, ending with how to reply "
+                           "with an update; `update` prints only that request. "
+                           "<target> is a session id or project, defaulting "
+                           "to this window's session"),
                 ("transcript", "write transcript.txt (since the ctx mark) "
                                "next to context.md and print its path"),
                 ("template", "same as `contx ctx template` -- the manual "
@@ -63,7 +69,8 @@ class Ctx(Dispatch, Wait):
                            "reminder to update by hand when opencode is "
                            "unavailable, plumbing only"),
             ],
-            "examples": ["", "template", "template docs"],
+            "examples": ["", "template", "template docs", "export",
+                         "export demo", "export demo update"],
         },
         "done": {
             "usage": "[--error <reason>] [--force]",
@@ -144,6 +151,8 @@ class Ctx(Dispatch, Wait):
             self.template(*args)
         elif what == "transcript":
             manual.get_transcript("ctx")
+        elif what == "export":
+            self._export(*args)
         elif what == "hook":
             self._hook()
         elif what == "remind":
@@ -153,6 +162,26 @@ class Ctx(Dispatch, Wait):
 
 
     # Private Methods
+
+    def _export(self, *args) -> None:
+        """
+        Print the portable context, or only the update request, for the
+        named session or project, else for this window's session.
+        """
+        from ...ctx.export import render, update_request
+        from ...utils.session.resolver import resolve, resolve_session_or_exit
+
+        only_update = "update" in args
+        targets = [arg for arg in args if arg != "update"]
+        if len(targets) > 1:
+            self._usage("get")
+        if targets:
+            session_id = resolve_session_or_exit(targets[0])
+        else:
+            session_id, _, _ = resolve(mode="refresh")
+            if session_id is None:
+                self._fail("no session for this window; name a session or project")
+        print(update_request(session_id) if only_update else render(session_id), end="")
 
     def _hook(self) -> None:
         """

@@ -8,6 +8,7 @@ import re
 import secrets
 import string
 
+from ..utils.io.filelock import file_lock
 from ..utils.parser.sections import extract_section, replace_section
 
 ID_RE = re.compile(r"\s*<!-- id:([a-z0-9]{4}) -->\s*$")
@@ -92,6 +93,21 @@ def ensure_ids(text: str, headings) -> str:
             lines[i] = f"{body} <!-- id:{entry_id} -->"
     trailing = "\n" if text.endswith("\n") else ""
     return "\n".join(lines) + trailing
+
+
+def ensure_file_ids(path, headings, lock_path=None) -> str:
+    """
+    Give `path`'s entries under `headings` ids, writing the file only when
+    one was missing, and return its text. Returns "" for a missing file.
+    """
+    if not path or not path.exists():
+        return ""
+    with file_lock(lock_path or path.with_name(path.name + ".lock")):
+        text = path.read_text()
+        fixed = ensure_ids(text, headings)
+        if fixed != text:
+            path.write_text(fixed)
+    return fixed
 
 
 def show_ids(text: str, headings) -> str:

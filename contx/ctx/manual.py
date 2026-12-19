@@ -9,7 +9,7 @@ from . import state
 from .dispatch import read_opencode_status_detail
 from .excerpt import last_attach_ts_ns, latest_event_ns, read_after, read_end
 from .context import ID_SECTIONS
-from .entries import ensure_ids, show_ids
+from .entries import ensure_file_ids, show_ids
 from .origin import branch_origin, missing_tags, next_tags
 from .records import apply_record_output, bullet_key, validate_output
 from .update_block import check_target, header, unwrap
@@ -297,13 +297,9 @@ def _print_current(path, headings, lock_path=None) -> None:
     Give `path`'s entries under `headings` ids if they lack them, then
     print those entries with their ids for the writer to edit by.
     """
-    if not path or not path.exists():
+    fixed = ensure_file_ids(path, headings, lock_path)
+    if not fixed:
         return
-    with file_lock(lock_path or path.with_name(path.name + ".lock")):
-        text = path.read_text()
-        fixed = ensure_ids(text, headings)
-        if fixed != text:
-            path.write_text(fixed)
     shown = show_ids(fixed, headings)
     blocks = [extract_section(shown, heading) for heading in headings]
     blocks = [block for block in blocks if len(block.splitlines()) > 1]
