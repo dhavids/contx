@@ -1,0 +1,57 @@
+#!/bin/bash
+if [ -z "$CONTX_HOME" ]; then
+  if [ -f "$HOME/.contx_home" ]; then
+    CONTX_HOME="$(cat "$HOME/.contx_home")"
+  else
+    CONTX_HOME="$HOME/.contx"
+  fi
+fi
+mkdir -p "$CONTX_HOME/sessions/_index/claude"
+mkdir -p "$CONTX_HOME/sessions/_index/opencode"
+mkdir -p "$CONTX_HOME/sessions/_index/codex"
+
+_resolve_contx_session() {
+  local SID="${SESSION_ID:-}"
+  local CCSID="${CLAUDE_CODE_SESSION_ID:-}"
+  local PTR="$CONTX_HOME/sessions/_index/claude/${CCSID}"
+  if [ -z "$SID" ] && [ -n "$CCSID" ] && [ -f "$PTR" ]; then
+    SID=$(cat "$PTR")
+  fi
+  local CID="${CODEX_SESSION_ID:-}"
+  local CID_PTR="$CONTX_HOME/sessions/_index/codex/${CID}"
+  if [ -z "$SID" ] && [ -n "$CID" ] && [ -f "$CID_PTR" ]; then
+    SID=$(cat "$CID_PTR")
+  fi
+  local OID="${OPENCODE_RUN_ID:-}"
+  local OID_PTR="$CONTX_HOME/sessions/_index/opencode/${OID}"
+  if [ -z "$SID" ] && [ -n "$OID" ] && [ -f "$OID_PTR" ]; then
+    SID=$(cat "$OID_PTR")
+  fi
+  export SESSION_ID="$SID"
+  # Current layout is one directory per session; fall back to the
+  # legacy flat <sid>.session file for older, not-yet-migrated sessions.
+  local SF="$CONTX_HOME/sessions/${SID}/.session"
+  if [ ! -f "$SF" ]; then
+    SF="$CONTX_HOME/sessions/${SID}.session"
+  fi
+  if [ -f "$SF" ]; then
+    export CONTX_SESSION=$(grep "^session_id=" "$SF" | cut -d= -f2)
+    export CONTX_RESEARCH=$(grep "^research=" "$SF" | cut -d= -f2)
+    export CONTX_SERVER_URL=$(grep "^server_url=" "$SF" | cut -d= -f2)
+  fi
+}
+_resolve_contx_session
+
+tmpout=$(mktemp)
+caller_cwd="$PWD"
+(
+  cd "<CONTX_ROOT>" &&
+  CONTX_CALLER_CWD="$caller_cwd" <PYTHON> -m contx.cli "$@"
+) 2>&1 | tee "$tmpout"
+exit_code=${PIPESTATUS[0]}
+new_sid=$(grep "^__CONTX_EXPORT__ SESSION_ID=" "$tmpout" | tail -n1 | sed 's|^__CONTX_EXPORT__ SESSION_ID=||')
+rm -f "$tmpout"
+if [ -n "$new_sid" ]; then
+  export SESSION_ID="$new_sid"
+fi
+exit "$exit_code"

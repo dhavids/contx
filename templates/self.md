@@ -1,6 +1,6 @@
-# Owrap reference
+# Contx reference
 
-This file is the entry point for owrap's workspace reference. Read the page
+This file is the entry point for contx's workspace reference. Read the page
 in `self/` for the work you are doing. The configured documentation root is
 `{{DOCS_ROOT}}`.
 
@@ -10,10 +10,10 @@ Read [Sessions](self/sessions.md) for normal, child, branch, and temporary
 sessions, their paths, and their project or repository targets.
 
 
-## OWRAP_HOME
+## CONTX_HOME
 
-Read [Sessions](self/sessions.md#owrap_home) for home resolution and session
-files. Session context and plans live under `{{OWRAP_HOME}}/sessions/`.
+Read [Sessions](self/sessions.md#contx_home) for home resolution and session
+files. Session context and plans live under `{{CONTX_HOME}}/sessions/`.
 
 
 ## File Structure
@@ -48,7 +48,7 @@ Read [Context](self/context.md#context-file) for session context sections.
 
 ## Update Context
 
-Read [Context](self/context.md#update-context) for `owrap ctx start` and automatic
+Read [Context](self/context.md#update-context) for `contx ctx start` and automatic
 context updates.
 
 
@@ -92,7 +92,7 @@ Read [Recovery](self/recovery.md#fallback-dispatch).
 
 ## Proposals
 
-Read [Proposals](self/proposals.md) to request a change to owrap's tooling.
+Read [Proposals](self/proposals.md) to request a change to contx's tooling.
 
 
 ## Command Reference

@@ -1,6 +1,6 @@
 # Commands
 
-Use `owrap <command> -h` for exact options. Commands below describe the
+Use `contx <command> -h` for exact options. Commands below describe the
 current session model; existing research and area forms remain available
 only during migration.
 
@@ -19,92 +19,92 @@ servers past `idle_shutdown_s`.
 
 | Command | Effect |
 |---|---|
-| `owrap get config` | Show config values grouped by where each comes from |
-| `owrap set config` | Set a config value for a workspace or the base |
-| `owrap start project` | Start a targeted project session |
-| `owrap add project` | Select or create a regular subproject, or create scratch notes |
-| `owrap set project` | Return the current project session to main, select an existing subproject, or set its risk level |
-| `owrap add session` | Create a child session with inherited target, or an independent one via `temp` |
-| `owrap done session` | Preview or merge child context |
-| `owrap attach session` | Bind this window to a session |
-| `owrap refresh session` | Refresh session context and orientation |
-| `owrap stop session` | Stop the current session (reversible via `owrap session restore`) |
-| `owrap do stat` | Show sessions, types, recent tasks, live stages, and server status |
-| `owrap add worktree` | Create a child session with Git worktrees |
-| `owrap done worktree` | Preview or merge branch code |
-| `owrap clear worktree` | Remove merged branch worktrees |
+| `contx get config` | Show config values grouped by where each comes from |
+| `contx set config` | Set a config value for a workspace or the base |
+| `contx start project` | Start a targeted project session |
+| `contx add project` | Select or create a regular subproject, or create scratch notes |
+| `contx set project` | Return the current project session to main, select an existing subproject, or set its risk level |
+| `contx add session` | Create a child session with inherited target, or an independent one via `temp` |
+| `contx done session` | Preview or merge child context |
+| `contx attach session` | Bind this window to a session |
+| `contx refresh session` | Refresh session context and orientation |
+| `contx stop session` | Stop the current session (reversible via `contx session restore`) |
+| `contx do stat` | Show sessions, types, recent tasks, live stages, and server status |
+| `contx add worktree` | Create a child session with Git worktrees |
+| `contx done worktree` | Preview or merge branch code |
+| `contx clear worktree` | Remove merged branch worktrees |
 
 
 ## Record and context commands
 
 | Command | Effect |
 |---|---|
-| `owrap start ctx` | Queue a session context update |
-| `owrap get decision` | List decisions for a project/repository/session target |
-| `owrap start pctx` | Queue a context, project and repository update |
-| `owrap clear project` | Delete the active target's disposable scratch notes |
-| `owrap get project` | Read a project/subproject's path, goals, decisions and sections |
-| `owrap add proposal` | File a change request for owrap's tooling |
-| `owrap get proposal` | List open owrap tooling proposals, or print the template |
-| `owrap do proposal` | Work a proposal (owrap session) or add a note (any) |
-| `owrap start request` | Ask the worker to run a ctx or pctx update |
-| `owrap do sync` | Stage and merge workspace instructions |
-| `owrap add todo` | Add a goal to a project/repository/session target |
-| `owrap get todo` | List goals for a project/repository/session target |
-| `owrap start updr` | Queue durable record updates, optionally with context |
+| `contx start ctx` | Queue a session context update |
+| `contx get decision` | List decisions for a project/repository/session target |
+| `contx start pctx` | Queue a context, project and repository update |
+| `contx clear project` | Delete the active target's disposable scratch notes |
+| `contx get project` | Read a project/subproject's path, goals, decisions and sections |
+| `contx add proposal` | File a change request for contx's tooling |
+| `contx get proposal` | List open contx tooling proposals, or print the template |
+| `contx do proposal` | Work a proposal (contx session) or add a note (any) |
+| `contx start request` | Ask the worker to run a ctx or pctx update |
+| `contx do sync` | Stage and merge workspace instructions |
+| `contx add todo` | Add a goal to a project/repository/session target |
+| `contx get todo` | List goals for a project/repository/session target |
+| `contx start updr` | Queue durable record updates, optionally with context |
 
 
 ## Dispatch commands
 
 | Command | Effect |
 |---|---|
-| `owrap start exec` | Execute the active session plan |
-| `owrap start fallback` | Run a direct fallback task or plan |
-| `owrap start read` | Read a file or list a directory |
-| `owrap wait session` | Wait for queued input to clear |
-| `owrap start task` | Run one inline task, or dispatch a task file |
+| `contx start exec` | Execute the active session plan |
+| `contx start fallback` | Run a direct fallback task or plan |
+| `contx start read` | Read a file or list a directory |
+| `contx wait session` | Wait for queued input to clear |
+| `contx start task` | Run one inline task, or dispatch a task file |
 
 
 ## Server management
 
 | Command | Effect |
 |---|---|
-| `owrap start / stop / restart daemon` | Manage the background daemon process directly |
-| `owrap get daemon` | Report whether the daemon is running (pid and active jobs) |
-| `owrap kill daemon` | Kill all running tasks, pool servers, and the daemon itself (optionally scoped to one session) |
-| `owrap clean daemon` | Remove stale session/context/server-log files |
+| `contx start / stop / restart daemon` | Manage the background daemon process directly |
+| `contx get daemon` | Report whether the daemon is running (pid and active jobs) |
+| `contx kill daemon` | Kill all running tasks, pool servers, and the daemon itself (optionally scoped to one session) |
+| `contx clean daemon` | Remove stale session/context/server-log files |
 <!-- END GENERATED: workflow tables -->
 
-owrap-started opencode servers share one password, kept in `runtime/opencode.pw` and exported to `opencode run --server` clients as `OPENCODE_PASSWORD`. A server started before it existed must be restarted.
+contx-started opencode servers share one password, kept in `runtime/opencode.pw` and exported to `opencode run --server` clients as `OPENCODE_PASSWORD`. A server started before it existed must be restarted.
 
 
 ## Troubleshooting
 
 | Symptom | Action |
 |---|---|
-| `NO_SERVER` / no server available | `owrap stat` for pool status; `owrap fallback start <path>` bypasses the pool |
-| Task/exec times out | Default ceiling 600s; extend with `-t <secs>`; `owrap task done <target>` sends SIGTERM |
+| `NO_SERVER` / no server available | `contx stat` for pool status; `contx fallback start <path>` bypasses the pool |
+| Task/exec times out | Default ceiling 600s; extend with `-t <secs>`; `contx task done <target>` sends SIGTERM |
 | Stalled-job notification | Fires after `stall_notify_s` (default 120s) with no output; an unresponsive server is marked draining |
-| Template changes not picked up | Run `owrap sync`, then dispatch the sync task it prints |
-| `owrap_runner_enabled: false` | Dispatch tooling disabled, planner works directly — this alone does not grant unrestricted command access (`permit_bypass_all` is separate) |
+| Template changes not picked up | Run `contx sync`, then dispatch the sync task it prints |
+| `contx_runner_enabled: false` | Dispatch tooling disabled, planner works directly — this alone does not grant unrestricted command access (`permit_bypass_all` is separate) |
 
 
 ## Configuration
 
-Base config: `templates/config.json` → copy to `OWRAP_HOME/configs/base.json`.
-`owrap get config` lists every key with its value and where it comes from;
-`owrap set config <key> <value> [--workspace <name>] [--base]` changes one. A
+Base config: `templates/config.json` → copy to `CONTX_HOME/configs/base.json`.
+`contx get config` lists every key with its value and where it comes from;
+`contx set config <key> <value> [--workspace <name>] [--base]` changes one. A
 new key added to `templates/config.json` appears in both, and in tab
 completion, with no other change.
 
 <!-- BEGIN GENERATED: config table (templates/build.py) -->
 | Key | Type | Default | Description |
 |---|---|---|---|
-| `owrap_runner_enabled` | bool | `true` | Runner on/off switch. When `false`, dispatch tooling (`owrap read`/`exec`/`agent`/`task`, or `owrap fallback start`) is disabled and planner works directly. |
-| `owrap_context_manager_enabled` | bool | `true` | Gates the context-manager pipeline (Update Context/Update Protocol dispatch, including PreCompact), independent of the runner switch above. |
-| `permit_bypass_all` | bool | `false` | When `true`, `owrap p` auto-approves every Bash/Write/Edit call with no rule matching. Explicit opt-in only -- never implied by the runner switch. |
+| `contx_runner_enabled` | bool | `true` | Runner on/off switch. When `false`, dispatch tooling (`contx read`/`exec`/`agent`/`task`, or `contx fallback start`) is disabled and planner works directly. |
+| `contx_context_manager_enabled` | bool | `true` | Gates the context-manager pipeline (Update Context/Update Protocol dispatch, including PreCompact), independent of the runner switch above. |
+| `permit_bypass_all` | bool | `false` | When `true`, `contx p` auto-approves every Bash/Write/Edit call with no rule matching. Explicit opt-in only -- never implied by the runner switch. |
 | `runner_allow_all` | bool | `true` | Pass `--auto` to opencode dispatches, approving every permission request not explicitly denied. |
-| `runner_use_oread` | bool | `true` | Require file reads through `owrap read` (enables Read in permission matcher). |
+| `runner_use_oread` | bool | `true` | Require file reads through `contx read` (enables Read in permission matcher). |
 | `context_injection_enabled` | bool | `true` | Inject session context file into task/msg prompts. |
 | `default_research` | string | — | Default target for legacy positional `start`. |
 | `workspace` | string | — | Path to the project root. |
@@ -118,9 +118,9 @@ completion, with no other change.
 | `daemon_interval_s` | float | `10` | Seconds between daemon pool-lifecycle checks. |
 | `ctx_check_interval_s` | float | `900` | Seconds between the daemon's background checks for an attached window's unprocessed transcript diff -- an auto-dispatch still only fires once the excerpt clears `CTX_MIN_CHARS` (20k) and this window's own 5-min cooldown, and otherwise follows a 15m/1h/2h schedule that cycles back to 15m after repeated opencode-down failures. |
 | `stale_detach_check_interval_s` | float | `86400` | Seconds between the daemon's sweeps for an attached window gone stale -- idle, or transcript-less, for `STALE_WINDOW_DAYS` (7 days). Only detaches the pointer; the session itself re-attaches normally later. |
-| `housekeeping_interval_s` | float | `60` | Seconds between the daemon's sweeps that trash bare sessions and remove session folders no session file owns. These no longer run inside `owrap refresh`. |
+| `housekeeping_interval_s` | float | `60` | Seconds between the daemon's sweeps that trash bare sessions and remove session folders no session file owns. These no longer run inside `contx refresh`. |
 | `docs_copy_interval_s` | float | `60` | Seconds between the daemon's refreshes of the local `.docs` copy of each workspace's docs root, which another machine can read. Also refreshed after every record update. |
-| `runner_model` | string | — | Model for regular runner dispatch (`owrap task start`/`owrap exec start`). |
+| `runner_model` | string | — | Model for regular runner dispatch (`contx task start`/`contx exec start`). |
 | `context_manager_model` | string | — | Model for context-manager tasks (Update Context/Update Protocol dispatch). |
 | `context_fallback_model` | string | — | Fallback model when `context_manager_model` isn't set. |
 | `daemon_default_model` | string | — | Reserved for the daemon; not currently consumed (the daemon is pure lifecycle management, no model calls). |
@@ -145,274 +145,274 @@ completion, with no other change.
 ## Duration defaults
 
 Expected durations and watchdog limits come from workspace configuration.
-Check `owrap self get config` for current values before changing timeouts.
+Check `contx self get config` for current values before changing timeouts.
 
 
 ## Exit codes
 
 `0` means success. Other codes identify infra failure, timeout, crash,
 unresponsiveness, or a watchdog termination. Read the dispatch output and
-`owrap stat` before redispatching a failed task; rewrite a consumed input file
+`contx stat` before redispatching a failed task; rewrite a consumed input file
 when its content needs correction.
 
 
 <!-- BEGIN GENERATED: full command reference (templates/build.py) -->
 ## Full Command Reference
 
-### `owrap agent`
+### `contx agent`
 
 | Action | Usage | Example |
 |---|---|---|
-| `start` | `<data> [--id <id>] [--timeout <s>] [--clear]` | `owrap start agent 'review owrap/cli.py for dead code'` |
-| `get` | `<task_id>` | `owrap get agent a_1234` |
-| `clear` | `` | `owrap clear agent` |
+| `start` | `<data> [--id <id>] [--timeout <s>] [--clear]` | `contx start agent 'review contx/cli.py for dead code'` |
+| `get` | `<task_id>` | `contx get agent a_1234` |
+| `clear` | `` | `contx clear agent` |
 
 
-### `owrap backup`
-
-| Action | Usage | Example |
-|---|---|---|
-| `add` | `[<target>]` | `owrap add backup` |
-| `get` | `[<target>] [<timestamp>]` | `owrap get backup` |
-| `restore` | `[<target>] <timestamp>` | `owrap restore backup myproject latest` |
-| `remove` | `[<target>] [<which>]` | `owrap remove backup myproject` |
-
-
-### `owrap branch`
+### `contx backup`
 
 | Action | Usage | Example |
 |---|---|---|
-| `add` | `<project_id> <branch_id> <parent_id> <repository_id> <branch_ref>` | `owrap add branch myproject feature-x main myrepo feature/x` |
-| `done` | `<project_id> <branch_id> [apply]` | `owrap done branch myproject feature-x` |
+| `add` | `[<target>]` | `contx add backup` |
+| `get` | `[<target>] [<timestamp>]` | `contx get backup` |
+| `restore` | `[<target>] <timestamp>` | `contx restore backup myproject latest` |
+| `remove` | `[<target>] [<which>]` | `contx remove backup myproject` |
 
 
-### `owrap config`
-
-| Action | Usage | Example |
-|---|---|---|
-| `get` | `[<key>|base|default] [--workspace <name>]` | `owrap get config` |
-| `set` | `<key> <value|default> [--workspace <name>] [--base]` | `owrap set config ctx_limit_chars 200000` |
-
-
-### `owrap ctx`
+### `contx branch`
 
 | Action | Usage | Example |
 |---|---|---|
-| `start` | `` | `owrap start ctx` |
-| `template` | `[subproject]` | `owrap template ctx` |
-| `get` | `[template [subproject]|transcript|hook|remind]` | `owrap get ctx` |
-| `done` | `[--error <reason>] [--force]` | `owrap done ctx` |
-| `add` | `<path> [path...] [--note <text>]` | `owrap add ctx owrap` |
-| `wait` | `<job_id> [<timeout>]` | `owrap wait ctx 7f67b3760d` |
+| `add` | `<project_id> <branch_id> <parent_id> <repository_id> <branch_ref>` | `contx add branch myproject feature-x main myrepo feature/x` |
+| `done` | `<project_id> <branch_id> [apply]` | `contx done branch myproject feature-x` |
 
 
-### `owrap daemon`
+### `contx config`
 
 | Action | Usage | Example |
 |---|---|---|
-| `start` | `` | `owrap start daemon` |
-| `stop` | `` | `owrap stop daemon` |
-| `restart` | `` | `owrap restart daemon` |
-| `get` | `` | `owrap get daemon` |
-| `kill` | `[<session_id>]` | `owrap kill daemon` |
-| `clean` | `[<session_id>]` | `owrap clean daemon` |
+| `get` | `[<key>|base|default] [--workspace <name>]` | `contx get config` |
+| `set` | `<key> <value|default> [--workspace <name>] [--base]` | `contx set config ctx_limit_chars 200000` |
 
 
-### `owrap decision`
+### `contx ctx`
 
 | Action | Usage | Example |
 |---|---|---|
-| `add` | `<target> "<text>" ["<text>" ...]` | `owrap add decision myproject "Keep the dev/live split"` |
-| `remove` | `<target> <position> [<position> ...]` | `owrap remove decision myproject 2` |
-| `clear` | `[<target>]` | `owrap clear decision myproject` |
-| `get` | `[<target> [<position|all>]]` | `owrap get decision myproject 1` |
+| `start` | `` | `contx start ctx` |
+| `template` | `[subproject]` | `contx template ctx` |
+| `get` | `[template [subproject]|transcript|hook|remind]` | `contx get ctx` |
+| `done` | `[--error <reason>] [--force]` | `contx done ctx` |
+| `add` | `<path> [path...] [--note <text>]` | `contx add ctx contx` |
+| `wait` | `<job_id> [<timeout>]` | `contx wait ctx 7f67b3760d` |
 
 
-### `owrap exec`
-
-| Action | Usage | Example |
-|---|---|---|
-| `start` | `[--timeout <s>] [--no-watchdog]` | `owrap start exec` |
-| `get` | `<task_id>` | `owrap get exec abc123` |
-
-
-### `owrap fallback`
+### `contx daemon`
 
 | Action | Usage | Example |
 |---|---|---|
-| `start` | `<path>` | `owrap start fallback plan.md` |
-| `done` | `<task|exec>` | `owrap done fallback task` |
-| `get` | `<task|exec>` | `owrap get fallback task` |
+| `start` | `` | `contx start daemon` |
+| `stop` | `` | `contx stop daemon` |
+| `restart` | `` | `contx restart daemon` |
+| `get` | `` | `contx get daemon` |
+| `kill` | `[<session_id>]` | `contx kill daemon` |
+| `clean` | `[<session_id>]` | `contx clean daemon` |
 
 
-### `owrap model`
-
-| Action | Usage | Example |
-|---|---|---|
-| `set` | `<slot> <query> [workspace]` | `owrap set model runner haiku` |
-
-
-### `owrap pctx`
+### `contx decision`
 
 | Action | Usage | Example |
 |---|---|---|
-| `done` | `[--error <reason>] [--force]` | `owrap done pctx` |
-| `add` | `<path> [path...] [--note <text>]` | `owrap add pctx owrap` |
-| `wait` | `<job_id> [<timeout>]` | `owrap wait pctx 7f67b3760d` |
-| `start` | `[<subproject>]` | `owrap start pctx` |
-| `template` | `[subproject]` | `owrap template pctx` |
-| `get` | `[memory|transcript]` | `owrap get pctx` |
+| `add` | `<target> "<text>" ["<text>" ...]` | `contx add decision myproject "Keep the dev/live split"` |
+| `remove` | `<target> <position> [<position> ...]` | `contx remove decision myproject 2` |
+| `clear` | `[<target>]` | `contx clear decision myproject` |
+| `get` | `[<target> [<position|all>]]` | `contx get decision myproject 1` |
 
 
-### `owrap permit`
+### `contx exec`
 
 | Action | Usage | Example |
 |---|---|---|
-| `set` | `<on|off> | <name> <on|off>` | `owrap set permit on` |
-| `get` | `[<workspace>]` | `owrap get permit` |
+| `start` | `[--timeout <s>] [--no-watchdog]` | `contx start exec` |
+| `get` | `<task_id>` | `contx get exec abc123` |
 
 
-### `owrap project`
-
-| Action | Usage | Example |
-|---|---|---|
-| `start` | `[<id>]` | `owrap start project myproject` |
-| `update` | `<old-id> <new-id>` | `owrap update project myproject renamed-project` |
-| `add` | `<name> [force]` | `owrap add project docs` |
-| `clear` | `scratch` | `owrap clear project scratch` |
-| `set` | `[<name> [force]|risk <low|high>]` | `owrap set project` |
-| `get` | `[<name>] [doc [<section> [<subsection>]] | subs | scratch [path] | name | path | risk]` | `owrap get project` |
-
-
-### `owrap proposal`
+### `contx fallback`
 
 | Action | Usage | Example |
 |---|---|---|
-| `add` | `<file|-> [--force]` | `owrap add proposal proposal.md` |
-| `get` | `[template|all|<id>]` | `owrap get proposal` |
-| `do` | `<id> <claim|done|reject|note> [<text>]` | `owrap do proposal my-proposal claim` |
+| `start` | `<path>` | `contx start fallback plan.md` |
+| `done` | `<task|exec>` | `contx done fallback task` |
+| `get` | `<task|exec>` | `contx get fallback task` |
 
 
-### `owrap read`
-
-| Action | Usage | Example |
-|---|---|---|
-| `start` | `<file> [--summarise] [--details <text>] [--grep <pattern>] [--id <id>]` | `owrap start read owrap/cli.py` |
-| `get` | `<task_id>` | `owrap get read r_1234` |
-
-
-### `owrap repository`
+### `contx model`
 
 | Action | Usage | Example |
 |---|---|---|
-| `add` | `<repo_id> [checkout]` | `owrap add repository myrepo` |
-| `update` | `<old_id> <new_id>` | `owrap update repository myrepo renamed-repo` |
-| `remove` | `<repo_id>` | `owrap remove repository myrepo` |
-| `attach` | `<repo_id> <project_id>` | `owrap attach repository myrepo myproject` |
-| `detach` | `<repo_id> <project_id>` | `owrap detach repository myrepo myproject` |
+| `set` | `<slot> <query> [workspace]` | `contx set model runner haiku` |
 
 
-### `owrap request`
+### `contx pctx`
 
 | Action | Usage | Example |
 |---|---|---|
-| `start` | `<ctx|pctx> [--wait]` | `owrap start request ctx` |
+| `done` | `[--error <reason>] [--force]` | `contx done pctx` |
+| `add` | `<path> [path...] [--note <text>]` | `contx add pctx contx` |
+| `wait` | `<job_id> [<timeout>]` | `contx wait pctx 7f67b3760d` |
+| `start` | `[<subproject>]` | `contx start pctx` |
+| `template` | `[subproject]` | `contx template pctx` |
+| `get` | `[memory|transcript]` | `contx get pctx` |
 
 
-### `owrap self`
-
-| Action | Usage | Example |
-|---|---|---|
-| `get` | `[home|opencode [reason]|config [workspace]|plan|input|output <kind>|runtime [history]|history] [--count <n>] [--tail <n>] [-g <pattern>] [--sid <id>]` | `owrap get self` |
-
-
-### `owrap session`
+### `contx permit`
 
 | Action | Usage | Example |
 |---|---|---|
-| `add` | `[temp] [<label>]` | `owrap add session` |
-| `done` | `[<sid>] [apply]` | `owrap done session` |
-| `restore` | `<sid>` | `owrap restore session abc123` |
-| `wait` | `[<timeout>]` | `owrap wait session` |
-| `attach` | `<target>` | `owrap attach session abc123` |
-| `refresh` | `` | `owrap refresh session` |
-| `stop` | `[force]` | `owrap stop session` |
+| `set` | `<on|off> | <name> <on|off>` | `contx set permit on` |
+| `get` | `[<workspace>]` | `contx get permit` |
 
 
-### `owrap setup`
+### `contx project`
 
 | Action | Usage | Example |
 |---|---|---|
-| `do` | `<path> | --name <n> --workspace <path> [options]` | `owrap do setup /path/to/workspace` |
+| `start` | `[<id>]` | `contx start project myproject` |
+| `update` | `<old-id> <new-id>` | `contx update project myproject renamed-project` |
+| `add` | `<name> [force]` | `contx add project docs` |
+| `clear` | `scratch` | `contx clear project scratch` |
+| `set` | `[<name> [force]|risk <low|high>]` | `contx set project` |
+| `get` | `[<name>] [doc [<section> [<subsection>]] | subs | scratch [path] | name | path | risk]` | `contx get project` |
 
 
-### `owrap stat`
-
-| Action | Usage | Example |
-|---|---|---|
-| `do` | `` | `owrap do stat` |
-| `get` | `<session_id>` | `owrap get stat abc123` |
-
-
-### `owrap subproject`
+### `contx proposal`
 
 | Action | Usage | Example |
 |---|---|---|
-| `update` | `<project_id> <old_id> <new_id>` | `owrap update subproject myproject docs renamed-docs` |
-| `remove` | `<project_id> <sub_id>` | `owrap remove subproject myproject docs` |
+| `add` | `<file|-> [--force]` | `contx add proposal proposal.md` |
+| `get` | `[template|all|<id>]` | `contx get proposal` |
+| `do` | `<id> <claim|done|reject|note> [<text>]` | `contx do proposal my-proposal claim` |
 
 
-### `owrap sync`
-
-| Action | Usage | Example |
-|---|---|---|
-| `do` | `` | `owrap do sync` |
-
-
-### `owrap task`
+### `contx read`
 
 | Action | Usage | Example |
 |---|---|---|
-| `start` | `[--msg <text>] [--id <id>] [--input <path>]` | `owrap start task --msg 'summarise owrap/cli.py'` |
-| `done` | `<target> [<session_id>]` | `owrap done task exec` |
-| `get` | `<task_id>` | `owrap get task r_1234` |
+| `start` | `<file> [--summarise] [--details <text>] [--grep <pattern>] [--id <id>]` | `contx start read contx/cli.py` |
+| `get` | `<task_id>` | `contx get read r_1234` |
 
 
-### `owrap todo`
-
-| Action | Usage | Example |
-|---|---|---|
-| `add` | `<target> [<position>] "<text>"` | `owrap add todo myproject "Fix the auth redirect bug"` |
-| `update` | `<target> <position> "<text>"` | `owrap update todo myproject 2 "Replace item 2 in place"` |
-| `remove` | `<target> <position>` | `owrap remove todo myproject 2` |
-| `clear` | `[<target>]` | `owrap clear todo myproject` |
-| `done` | `<target> <position|next|"<phrase>">` | `owrap done todo myproject next` |
-| `get` | `[<target> [<position|all>]]` | `owrap get todo myproject 1` |
-
-
-### `owrap update`
+### `contx repository`
 
 | Action | Usage | Example |
 |---|---|---|
-| `do` | `<new_path> [--dry-run] [--migrate]` | `owrap do update /mnt/new_home` |
+| `add` | `<repo_id> [checkout]` | `contx add repository myrepo` |
+| `update` | `<old_id> <new_id>` | `contx update repository myrepo renamed-repo` |
+| `remove` | `<repo_id>` | `contx remove repository myrepo` |
+| `attach` | `<repo_id> <project_id>` | `contx attach repository myrepo myproject` |
+| `detach` | `<repo_id> <project_id>` | `contx detach repository myrepo myproject` |
 
 
-### `owrap updr`
-
-| Action | Usage | Example |
-|---|---|---|
-| `start` | `[<subproject>] [--ctx]` | `owrap start updr` |
-| `done` | `[--error <reason>] [--force]` | `owrap done updr` |
-| `add` | `<path> [path...] [--note <text>]` | `owrap add updr owrap` |
-| `get` | `[memory]` | `owrap get updr` |
-| `wait` | `<job_id> [<timeout>]` | `owrap wait updr 7f67b3760d` |
-
-
-### `owrap worktree`
+### `contx request`
 
 | Action | Usage | Example |
 |---|---|---|
-| `add` | `[<name>] [<ref>]` | `owrap add worktree` |
-| `done` | `[<sid>] [<repo_id>] [apply]` | `owrap done worktree` |
-| `clear` | `[<sid>] [apply]` | `owrap clear worktree` |
+| `start` | `<ctx|pctx> [--wait]` | `contx start request ctx` |
+
+
+### `contx self`
+
+| Action | Usage | Example |
+|---|---|---|
+| `get` | `[home|opencode [reason]|config [workspace]|plan|input|output <kind>|runtime [history]|history] [--count <n>] [--tail <n>] [-g <pattern>] [--sid <id>]` | `contx get self` |
+
+
+### `contx session`
+
+| Action | Usage | Example |
+|---|---|---|
+| `add` | `[temp] [<label>]` | `contx add session` |
+| `done` | `[<sid>] [apply]` | `contx done session` |
+| `restore` | `<sid>` | `contx restore session abc123` |
+| `wait` | `[<timeout>]` | `contx wait session` |
+| `attach` | `<target>` | `contx attach session abc123` |
+| `refresh` | `` | `contx refresh session` |
+| `stop` | `[force]` | `contx stop session` |
+
+
+### `contx setup`
+
+| Action | Usage | Example |
+|---|---|---|
+| `do` | `<path> | --name <n> --workspace <path> [options]` | `contx do setup /path/to/workspace` |
+
+
+### `contx stat`
+
+| Action | Usage | Example |
+|---|---|---|
+| `do` | `` | `contx do stat` |
+| `get` | `<session_id>` | `contx get stat abc123` |
+
+
+### `contx subproject`
+
+| Action | Usage | Example |
+|---|---|---|
+| `update` | `<project_id> <old_id> <new_id>` | `contx update subproject myproject docs renamed-docs` |
+| `remove` | `<project_id> <sub_id>` | `contx remove subproject myproject docs` |
+
+
+### `contx sync`
+
+| Action | Usage | Example |
+|---|---|---|
+| `do` | `` | `contx do sync` |
+
+
+### `contx task`
+
+| Action | Usage | Example |
+|---|---|---|
+| `start` | `[--msg <text>] [--id <id>] [--input <path>]` | `contx start task --msg 'summarise contx/cli.py'` |
+| `done` | `<target> [<session_id>]` | `contx done task exec` |
+| `get` | `<task_id>` | `contx get task r_1234` |
+
+
+### `contx todo`
+
+| Action | Usage | Example |
+|---|---|---|
+| `add` | `<target> [<position>] "<text>"` | `contx add todo myproject "Fix the auth redirect bug"` |
+| `update` | `<target> <position> "<text>"` | `contx update todo myproject 2 "Replace item 2 in place"` |
+| `remove` | `<target> <position>` | `contx remove todo myproject 2` |
+| `clear` | `[<target>]` | `contx clear todo myproject` |
+| `done` | `<target> <position|next|"<phrase>">` | `contx done todo myproject next` |
+| `get` | `[<target> [<position|all>]]` | `contx get todo myproject 1` |
+
+
+### `contx update`
+
+| Action | Usage | Example |
+|---|---|---|
+| `do` | `<new_path> [--dry-run] [--migrate]` | `contx do update /mnt/new_home` |
+
+
+### `contx updr`
+
+| Action | Usage | Example |
+|---|---|---|
+| `start` | `[<subproject>] [--ctx]` | `contx start updr` |
+| `done` | `[--error <reason>] [--force]` | `contx done updr` |
+| `add` | `<path> [path...] [--note <text>]` | `contx add updr contx` |
+| `get` | `[memory]` | `contx get updr` |
+| `wait` | `<job_id> [<timeout>]` | `contx wait updr 7f67b3760d` |
+
+
+### `contx worktree`
+
+| Action | Usage | Example |
+|---|---|---|
+| `add` | `[<name>] [<ref>]` | `contx add worktree` |
+| `done` | `[<sid>] [<repo_id>] [apply]` | `contx done worktree` |
+| `clear` | `[<sid>] [apply]` | `contx clear worktree` |
 <!-- END GENERATED: full command reference -->

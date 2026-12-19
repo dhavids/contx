@@ -1,12 +1,12 @@
 #!/bin/bash
 ###############################################################################
-# Auto Completion for owrap CLI
+# Auto Completion for contx CLI
 # This script is meant to be sourced from ~/.bashrc. The words come from
-# `owrap complete`, which reads the kinds, actions and config keys, so nothing
+# `contx complete`, which reads the kinds, actions and config keys, so nothing
 # here needs editing when one is added.
 ###############################################################################
 
-_owrap_complete() {
+_contx_complete() {
     local cur="${COMP_WORDS[COMP_CWORD]}"
     local words=("${COMP_WORDS[@]:1:COMP_CWORD}")
     local found
@@ -19,6 +19,6 @@ _owrap_complete() {
     return 0
 }
 
-complete -F _owrap_complete owrap owrap-dev
+complete -F _contx_complete contx contx-dev
 
 return 0

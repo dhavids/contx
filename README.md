@@ -1,8 +1,8 @@
-# owrap
+# contx
 
 **Harness-independent memory and cheap execution for AI coding agents.**
 
-owrap is a CLI that gives a frontier-model planner (Claude Code or Codex)
+contx is a CLI that gives a frontier-model planner (Claude Code or Codex)
 three things:
 
 - **Segmented memory that outlives the harness.** Project records, repository
@@ -10,20 +10,20 @@ three things:
   organized by project, subproject, and repository rather than by chat.
   Because they belong to the workspace and not to any one agent, a different
   harness or session can pick up the project files and continue seamlessly.
-- **Automatic compaction through opencode.** owrap keeps the records and each
-  session's `context.md` current from the transcript (`owrap ctx`/`pctx`, a
+- **Automatic compaction through opencode.** contx keeps the records and each
+  session's `context.md` current from the transcript (`contx ctx`/`pctx`, a
   PreCompact hook, and a background daemon sweep),
   dispatching the work to opencode **free models** instead of the planner's
   own tokens. After a compaction the planner re-reads its state instead of
   starting cold. Setting a project's `risk` level to `high` disables this.
 - **Execution offloaded to opencode.** The frontier model plans and reviews;
-  reads, edits, and long tasks go to an opencode-backed executor (`owrap
-  read`/`exec`/`agent`/`task`, or `owrap f`), with session isolation, a
+  reads, edits, and long tasks go to an opencode-backed executor (`contx
+  read`/`exec`/`agent`/`task`, or `contx f`), with session isolation, a
   server pool, and watchdog-based stall/failure handling.
 
 Memory management and execution are independent. Memory and compaction run
 regardless of whether execution is enabled, except for *high-risk projects*.
-Execution can be turned off with `owrap_runner_enabled: false`, and the
+Execution can be turned off with `contx_runner_enabled: false`, and the
 planner then works directly.
 
 opencode is optional. Without it, install still works, runner commands are
@@ -31,7 +31,7 @@ off, and nothing updates by itself: see [No opencode](#no-opencode).
 
 Full reference docs — session lifecycle, every command, config keys,
 timeouts, troubleshooting — live under `templates/self/*.md` and are staged
-into each workspace's `CLAUDE.md`/`AGENTS.md`/`self.md` by `owrap sync`. This
+into each workspace's `CLAUDE.md`/`AGENTS.md`/`self.md` by `contx sync`. This
 file covers only install and setup.
 
 ## Requirements
@@ -46,31 +46,31 @@ file covers only install and setup.
 ## Install
 
 ```bash
-git clone https://github.com/dhavids/owrap.git
-cd owrap
-python3 setup.py     # installs the owrap launcher for this checkout
+git clone https://github.com/dhavids/contx.git
+cd contx
+python3 setup.py     # installs the contx launcher for this checkout
 ```
 
 Install PyYAML first if it is missing (`python3 -c "import yaml"` checks). On
 Linux, where `pip` may refuse to install into the system Python, use
 `sudo apt install python3-yaml`.
 
-This installs the `owrap` launcher to `~/bin`. After a code update, run
-`python3 update.py` to refresh it, and restart any running owrap processes
+This installs the `contx` launcher to `~/bin`. After a code update, run
+`python3 update.py` to refresh it, and restart any running contx processes
 to load the changed code.
 
 ### Home
 
-owrap keeps its state (configs, sessions, runtime files, the `.docs` copy) in
+contx keeps its state (configs, sessions, runtime files, the `.docs` copy) in
 one home directory, chosen in this order:
 
-1. the `OWRAP_HOME` environment variable;
-2. the path written in the one-line file `~/.owrap_home`;
-3. `~/.owrap`.
+1. the `CONTX_HOME` environment variable;
+2. the path written in the one-line file `~/.contx_home`;
+3. `~/.contx`.
 
 ### First run
 
-For a new workspace, run `owrap setup <workspace_path> --planner claude
+For a new workspace, run `contx setup <workspace_path> --planner claude
 --executor opencode` first (pass `.` as the path for the current directory) —
 it writes the workspace config and stages `CLAUDE.md`/`AGENTS.md`/`self.md`
 (`claude` → `CLAUDE.md`; `codex`/`opencode` → `AGENTS.md`). `--docs_root
@@ -82,12 +82,12 @@ sync.
 Then start a session and sync workspace settings/hooks:
 
 ```bash
-~/bin/owrap start project <project_name>
-owrap sync
+~/bin/contx start project <project_name>
+contx sync
 ```
 
-Check the result with `owrap get config` (every key with its value),
-`owrap get daemon` and `owrap do stat` (sessions, recent tasks, live
+Check the result with `contx get config` (every key with its value),
+`contx get daemon` and `contx do stat` (sessions, recent tasks, live
 stages).
 
 ### No opencode
@@ -97,20 +97,20 @@ If `opencode` is not on `PATH`, setup says so and carries on. Then:
 - the daemon sweep and the PreCompact hook do not dispatch updates;
 - the session banner says opencode is not installed;
 - the planner is reminded to update the files itself. The `UserPromptSubmit`
-  and `PreToolUse` hooks run `owrap ctx get remind`, which prints a reminder
+  and `PreToolUse` hooks run `contx ctx get remind`, which prints a reminder
   once enough new transcript has built up, at the same thresholds automatic
   updates use (fractions of `ctx_limit_chars`), at most once every 5 minutes.
   It names `--mctx` or `--mpctx` as needed. A background worker keeps the
   pending size current so the hook only reads it.
 
-`--mctx` updates `context.md` by hand: `owrap ctx template`, write `output.md`,
-`owrap ctx done`. `--mpctx` does the same through `owrap pctx template` and
+`--mctx` updates `context.md` by hand: `contx ctx template`, write `output.md`,
+`contx ctx done`. `--mpctx` does the same through `contx pctx template` and
 `pctx done`, also writing the project and repository blocks.
 
 ### Daemon
 
-A background daemon starts on demand (any owrap command revives it if it
-died) and runs periodic workers; each has its own interval in `owrap get
+A background daemon starts on demand (any contx command revives it if it
+died) and runs periodic workers; each has its own interval in `contx get
 config`:
 
 - context sweep (`ctx`): updates attached sessions whose transcript grew
@@ -121,11 +121,11 @@ config`:
 - `pending`: precomputes the pending transcript size, only while opencode is
   down.
 
-`owrap get daemon` shows whether it is running and which jobs are active.
+`contx get daemon` shows whether it is running and which jobs are active.
 
-### Permissions (`owrap p`)
+### Permissions (`contx p`)
 
-`owrap p` is owrap's own permission check — any harness can wire it up to
+`contx p` is contx's own permission check — any harness can wire it up to
 gate tool calls. It reads the tool call from stdin, loads the workspace's
 staged allow rules, and approves or denies by pattern match. It answers
 before the CLI loads any command, so a hook call costs about 25 ms.
@@ -136,26 +136,26 @@ to `opencode run`. Claude and Codex are the two harnesses
 currently wired up:
 
 - **Claude**: staged into `CLAUDE.md`'s `settings.json` as a single
-  `PreToolUse` hook running `owrap p`, with `defaultMode: dontAsk` so Claude
-  never falls back to its own interactive prompt — owrap's hook is the only
-  gate. The same file also wires `owrap ctx get remind` on `PreToolUse` and
+  `PreToolUse` hook running `contx p`, with `defaultMode: dontAsk` so Claude
+  never falls back to its own interactive prompt — contx's hook is the only
+  gate. The same file also wires `contx ctx get remind` on `PreToolUse` and
   `UserPromptSubmit`, the PreCompact hook, and a SessionStart hook that
   prints the refresh output after a compaction.
 - **Codex**: staged into `AGENTS.md`'s `hooks.json` as two hooks on `^Bash$`
-  — `PreToolUse` and `PermissionRequest` — both running `owrap p`, since
+  — `PreToolUse` and `PermissionRequest` — both running `contx p`, since
   Codex's permission-request flow needs its own matching hook. One-time
   setup:
-  1. Run `owrap sync`.
+  1. Run `contx sync`.
   2. Add to `~/.codex/config.toml` (absolute workspace path):
      ```toml
      [projects."/absolute/path/to/workspace"]
      trust_level = "trusted"
      ```
-  3. Start a new Codex session, open `/hooks`, and trust the `owrap p` hooks.
+  3. Start a new Codex session, open `/hooks`, and trust the `contx p` hooks.
 
 ## Reference
 
-- Session lifecycle, `OWRAP_HOME`, spawn/branch/collapse: `templates/self/sessions.md`
+- Session lifecycle, `CONTX_HOME`, spawn/branch/collapse: `templates/self/sessions.md`
 - Commands, server management, timeouts, troubleshooting: `templates/self/commands.md`
 - Context/record update behavior: `templates/self/context.md`
 - Recovery, decision pruning, fallback dispatch: `templates/self/recovery.md`

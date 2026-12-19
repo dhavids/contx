@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Install command launchers for the current owrap checkout.
+Install command launchers for the current contx checkout.
 """
 
 import importlib.util
@@ -10,7 +10,7 @@ import sys
 from pathlib import Path
 
 
-SHIMS = ("owrap",)
+SHIMS = ("contx",)
 
 
 def is_development(root: Path) -> bool:
@@ -22,7 +22,7 @@ def is_development(root: Path) -> bool:
 
 def runtime_ready() -> bool:
     """
-    Check that this Python interpreter can run owrap.
+    Check that this Python interpreter can run contx.
     """
     if sys.version_info < (3, 10):
         print("Python 3.10 or newer is required.", file=sys.stderr)
@@ -71,18 +71,18 @@ def install_shims(root: Path, python_exe: str, home: Path) -> Path:
         source = source_dir / name
         content = (
             source.read_text()
-            .replace("<OWRAP_ROOT>", str(root))
+            .replace("<CONTX_ROOT>", str(root))
             .replace("<PYTHON>", shlex.quote(python_exe))
         )
         if is_development(root):
             dev_home = shlex.quote(str(root / "files" / "state"))
             dev_tmp = shlex.quote(str(root / "files" / "sandbox" / "tmp"))
             prefix = (
-                f"export OWRAP_HOME={dev_home}\n"
+                f"export CONTX_HOME={dev_home}\n"
                 f"export TMPDIR={dev_tmp}\n"
                 'mkdir -p "$TMPDIR"\n'
-                "unset SESSION_ID OWRAP_SESSION OWRAP_RESEARCH "
-                "OWRAP_SERVER_URL\n"
+                "unset SESSION_ID CONTX_SESSION CONTX_RESEARCH "
+                "CONTX_SERVER_URL\n"
             )
             content = content.replace("\n", f"\n{prefix}", 1)
         target = destination / name
@@ -103,7 +103,7 @@ def main() -> int:
     root = Path(__file__).resolve().parent
     destination = install_shims(root, sys.executable, Path.home())
     print(f"Updated {len(SHIMS)} launchers in {destination}")
-    print("Restart running owrap processes to load changed Python code.")
+    print("Restart running contx processes to load changed Python code.")
     return 0
 
 

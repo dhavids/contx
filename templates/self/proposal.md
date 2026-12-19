@@ -3,12 +3,12 @@
 
 ## Problem
 
-<What goes wrong or is missing in owrap's tooling, and where you hit it: the command you ran, what you expected, what happened.>
+<What goes wrong or is missing in contx's tooling, and where you hit it: the command you ran, what you expected, what happened.>
 
 
 ## Suggested change
 
-<The change you want in owrap, stated so the owrap session can act on it without asking you.>
+<The change you want in contx, stated so the contx session can act on it without asking you.>
 
 
 ## Evidence

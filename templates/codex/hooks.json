@@ -8,7 +8,7 @@
             "type": "command",
             "command": "{{PERMIT_COMMAND}}",
             "timeout": 20,
-            "statusMessage": "Checking owrap permission"
+            "statusMessage": "Checking contx permission"
           }
         ]
       }
@@ -21,7 +21,7 @@
             "type": "command",
             "command": "{{PERMIT_COMMAND}}",
             "timeout": 20,
-            "statusMessage": "Checking owrap permission"
+            "statusMessage": "Checking contx permission"
           }
         ]
       }
@@ -34,7 +34,7 @@
             "type": "command",
             "command": "{{CTX_COMMAND}}",
             "timeout": 15,
-            "statusMessage": "Saving owrap context"
+            "statusMessage": "Saving contx context"
           }
         ]
       }

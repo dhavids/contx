@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Install owrap command launchers for the current checkout.
+Install contx command launchers for the current checkout.
 """
 
 import shutil
@@ -25,21 +25,21 @@ def main() -> int:
             "opencode is unavailable: context will not update by itself "
             "(use --mctx/--mpctx) and runner commands are off."
         )
-    launcher = destination / "owrap"
+    launcher = destination / "contx"
     command = str(launcher)
     if is_development(root):
         print(f"Development runtime: {root / 'files' / 'state'}")
     else:
-        found = shutil.which("owrap")
+        found = shutil.which("contx")
         if found is None:
             print(
                 f"{destination} is not on PATH: add "
                 f'export PATH="{destination}:$PATH" to your shell profile.'
             )
         elif Path(found).resolve() != launcher.resolve():
-            print(f"owrap on PATH is {found}, not the launcher just installed.")
+            print(f"contx on PATH is {found}, not the launcher just installed.")
         else:
-            command = "owrap"
+            command = "contx"
     workspace_hint = (
         root / "files" / "workspace"
         if is_development(root) else Path("<workspace-path>")

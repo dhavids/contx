@@ -2,8 +2,8 @@
   "groups": [
     {
       "rules": [
-        "Bash(owrap*)",
-        "Bash(~/bin/owrap*)",
+        "Bash(contx*)",
+        "Bash(~/bin/contx*)",
         "Bash(~/bin/nbread *)",
         "Bash(wait)",
         "Bash(cd *)",

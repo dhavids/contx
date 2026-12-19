@@ -1,7 +1,7 @@
 {
-    "_comment": "OWrap configuration file. Copy to ~/.owrap/configs/base.json",
-    "owrap_runner_enabled": true,
-    "owrap_context_manager_enabled": true,
+    "_comment": "contx configuration file. Copy to ~/.contx/configs/base.json",
+    "contx_runner_enabled": true,
+    "contx_context_manager_enabled": true,
     "default_research": "my_project",
     "workspace": "/home/user",
     "docs_root": "/home/user/my_project/docs/research",
