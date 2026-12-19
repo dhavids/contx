@@ -8,7 +8,7 @@ GLOBAL_BOOL_FLAGS = ("-a", "--allow-all")
 GLOBAL_VALUE_FLAGS = ("--shell-pid",)
 HELP_FLAGS = ("-h", "--help")
 # High-frequency polling commands that would otherwise drown out rtlog.
-UNLOGGED_CMDS = ("stat do", "permit do")
+UNLOGGED_CMDS = ("stat do",)
 
 
 def _strip_global_flags(argv):
@@ -97,29 +97,12 @@ def _print_overview():
             ", ".join(kinds), width=76, subsequent_indent=" " * 14,
         )
         print(f"  {action:<10}  {body}")
-    aliases = ", ".join(f"{short} = {kind}" for short, kind in KIND_ALIASES.items())
-    print(f"\nKind shortcuts: {aliases}")
+    if KIND_ALIASES:
+        aliases = ", ".join(f"{short} = {kind}" for short, kind in KIND_ALIASES.items())
+        print(f"\nKind shortcuts: {aliases}")
     print("\nMore detail:")
     print("  contx <action> -h          kinds accepting that action")
     print("  contx <action> <kind> -h   syntax and examples")
-
-
-def _permit_hook_workspace(argv):
-    """
-    Return `(True, workspace)` if `argv` is the bare permission hook
-    (`p`, `p do`, either with an optional workspace), else
-    `(False, None)`.
-    """
-    if not argv or argv[0] not in ("p", "permit"):
-        return False, None
-    rest = argv[1:]
-    if rest[:1] == ["do"]:
-        rest = rest[1:]
-    elif rest[:1] and rest[0] in ("set", "get"):
-        return False, None
-    if len(rest) > 1:
-        return False, None
-    return True, (rest[0] if rest else None)
 
 
 def main(argv=None):
@@ -145,15 +128,6 @@ def main(argv=None):
         _print_overview()
         sys.exit(0 if help_requested else 2)
 
-    is_hook, hook_workspace = _permit_hook_workspace(argv)
-    if is_hook and not help_requested:
-        from .utils.permit import daemon_alive, run_hook
-        # A dead daemon needs the full path's watchdog tick to revive it.
-        if daemon_alive():
-            run_hook(hook_workspace)
-            return
-
-    # Loaded only now so the permission hook answers without importing the kinds.
     from .actions import Actions, dispatch
     from .kind import ACTION_REGISTRY, KIND_ALIASES, KIND_REGISTRY
     from .kind.dispatch import Dispatch
