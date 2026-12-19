@@ -8,15 +8,20 @@ from copy import deepcopy
 from pathlib import Path
 
 
+# contx, and owrap whose hooks a contx install replaces
+TOOLS = ("contx", "owrap")
+
+
 def _contx_hook(hook: dict) -> bool:
     command = hook.get("command", "")
     if not isinstance(command, str):
         return False
     if hook.get("statusMessage") in {
-        "Checking contx permission", "Saving contx context",
+        f"{verb} {tool} {noun}" for tool in TOOLS
+        for verb, noun in (("Checking", "permission"), ("Saving", "context"))
     }:
         return True
-    if "#DO NOW" in command and "contx refresh" in command:
+    if "#DO NOW" in command and any(f"{tool} refresh" in command for tool in TOOLS):
         return True
     try:
         parts = shlex.split(command)
@@ -25,7 +30,7 @@ def _contx_hook(hook: dict) -> bool:
     # ctx-hook is the pre-rename name, still cleaned up
     return (
         len(parts) >= 2
-        and Path(parts[0]).name == "contx"
+        and Path(parts[0]).name in TOOLS
         and (
             parts[1] in {"p", "ctx-hook"}
             or parts[1:4] in (["ctx", "get", "hook"], ["ctx", "get", "remind"])

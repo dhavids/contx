@@ -9,12 +9,11 @@ in [Context](context.md#context-file) before resuming context updates.
 
 ## Decision pruning
 
-Pruning is the only step that removes entries from a target's `## Decisions`
-and from a linked repository's `## Architecture`/`## Components`/
-`## Interfaces`/`## Environment` facts. Updates — `--ctx`, `--pctx` and the
-automatic ones — only add, because they see one transcript excerpt and cannot
-tell what is stale. A fact that has turned wrong, such as a renamed flag,
-stays until a prune; during an update, leave it alone. Prune when the user
+Pruning is the bulk cleanup of a target's `## Decisions` and a linked
+repository's `## Architecture`/`## Components`/`## Interfaces`/
+`## Environment` facts. An update can already `replace <id>` or `remove <id>`
+an entry it can see is stale; pruning checks every entry against the code
+and merges what has piled up. Prune when the user
 asks (`--prune`) or when `contx get decision` reports a notice, `PRUNE NOW`
 or `PRUNE REQUIRED`. At `PRUNE REQUIRED` (50 decisions) end every response
 with a request to prune until the count is at or below the target.
@@ -75,19 +74,6 @@ workspace-specific pruning rules and follow those too.
 
 ## DO NOW
 
-`#DO NOW` identifies a recovery action in an contx response. Read the named
+`#DO NOW` identifies a recovery action in a contx response. Read the named
 section in this reference and perform that action. Session counters live under
 `{{CONTX_HOME}}/sessions/` and are maintained by contx.
-
-
-## Fallback dispatch
-
-If the server-backed runner is unavailable, `contx fallback start <path>`
-runs a task or plan file directly. A filename containing `task` selects task
-mode; other filenames select plan mode. The fallback writes output and
-status under `{{CONTX_HOME}}/docs/f/<task|exec>/`. The input file must
-already exist.
-
-Use `contx fallback done task` or `contx fallback done exec` to stop the
-corresponding fallback. `contx fallback get task` / `get exec` reports its
-`status.json` state: `running`, `stalled`, `done`, or `crashed`.

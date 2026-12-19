@@ -1,162 +1,114 @@
 # contx
 
-**Harness-independent memory and cheap execution for AI coding agents.**
+**Harness-agnostic context for AI coding agents.**
 
-contx is a CLI that gives a frontier-model planner (Claude Code or Codex)
-three things:
+contx keeps what an agent needs to pick work back up — the session's focus,
+the files to read first, decisions, commands that worked, and each project's
+and repository's durable records — as plain Markdown in your workspace,
+organised by project, subproject and repository rather than by chat.
 
-- **Segmented memory that outlives the harness.** Project records, repository
-  changes, and per-session context live as plain files in your workspace,
-  organized by project, subproject, and repository rather than by chat.
-  Because they belong to the workspace and not to any one agent, a different
-  harness or session can pick up the project files and continue seamlessly.
-- **Automatic compaction through opencode.** contx keeps the records and each
-  session's `context.md` current from the transcript (`contx ctx`/`pctx`, a
-  PreCompact hook, and a background daemon sweep),
-  dispatching the work to opencode **free models** instead of the planner's
-  own tokens. After a compaction the planner re-reads its state instead of
-  starting cold. Setting a project's `risk` level to `high` disables this.
-- **Execution offloaded to opencode.** The frontier model plans and reviews;
-  reads, edits, and long tasks go to an opencode-backed executor (`contx
-  read`/`exec`/`agent`/`task`, or `contx f`), with session isolation, a
-  server pool, and watchdog-based stall/failure handling.
-
-Memory management and execution are independent. Memory and compaction run
-regardless of whether execution is enabled, except for *high-risk projects*.
-Execution can be turned off with `contx_runner_enabled: false`, and the
-planner then works directly.
-
-opencode is optional. Without it, install still works, runner commands are
-off, and nothing updates by itself: see [No opencode](#no-opencode).
-
-Full reference docs — session lifecycle, every command, config keys,
-timeouts, troubleshooting — live under `templates/self/*.md` and are staged
-into each workspace's `CLAUDE.md`/`AGENTS.md`/`self.md` by `contx sync`. This
-file covers only install and setup.
+- **Any harness.** Claude Code and Codex read the same records through a
+  short manual installed into `CLAUDE.md` / `AGENTS.md` and a few hooks.
+  A new harness is one adapter module under `contx/harness/`.
+- **The agent keeps it current.** Hooks remind the agent when enough new
+  transcript has built up and after a compaction. The agent writes the update
+  itself (`--mctx` / `--mpctx`); entries carry ids, so it can replace or
+  remove stale ones, not only add. opencode can do this automatically instead.
+- **Portable.** `contx ctx get export` renders the context for a web chat or
+  any other tool, with instructions for replying with an update block that
+  contx merges back.
 
 ## Requirements
 
-- Claude Code (VSCode or CLI) and/or Codex CLI, as the planner
-- opencode CLI (tested with 2.6.3), for automatic compaction and execution;
-  optional, see [No opencode](#no-opencode)
-- Python >= 3.10
-- PyYAML for the Python interpreter used to run `setup.py`
-- bubblewrap (`bwrap`), only to run a development checkout
+- Python >= 3.10 with PyYAML (`python3 -c "import yaml"` checks; on Linux
+  `sudo apt install python3-yaml`)
+- Claude Code and/or Codex CLI
+- opencode, optional: only for automatic updates
 
 ## Install
 
 ```bash
-git clone https://github.com/dhavids/contx.git
+git clone <contx repository> contx
 cd contx
-python3 setup.py     # installs the contx launcher for this checkout
+python3 setup.py     # installs the contx launcher in ~/bin
 ```
 
-Install PyYAML first if it is missing (`python3 -c "import yaml"` checks). On
-Linux, where `pip` may refuse to install into the system Python, use
-`sudo apt install python3-yaml`.
+After pulling new code, run `python3 update.py` to refresh the launcher.
 
-This installs the `contx` launcher to `~/bin`. After a code update, run
-`python3 update.py` to refresh it, and restart any running contx processes
-to load the changed code.
+contx keeps its state (configs, sessions, staged instructions) in one home,
+chosen in this order: the `CONTX_HOME` environment variable, the path in
+`~/.contx_home`, then `~/.contx`.
 
-### Home
-
-contx keeps its state (configs, sessions, runtime files, the `.docs` copy) in
-one home directory, chosen in this order:
-
-1. the `CONTX_HOME` environment variable;
-2. the path written in the one-line file `~/.contx_home`;
-3. `~/.contx`.
-
-### First run
-
-For a new workspace, run `contx setup <workspace_path> --planner claude
---executor opencode` first (pass `.` as the path for the current directory) —
-it writes the workspace config and stages `CLAUDE.md`/`AGENTS.md`/`self.md`
-(`claude` → `CLAUDE.md`; `codex`/`opencode` → `AGENTS.md`). `--docs_root
-<path>` sets where project and repository records live. Workspace-owned
-additions live in `docs_root/instruction.md`; its `## Planner`/`## Executor`/
-`## Self` sections are merged into the corresponding staged document on every
-sync.
-
-Then start a session and sync workspace settings/hooks:
+## First run
 
 ```bash
-~/bin/contx start project <project_name>
+contx setup /path/to/workspace --harness claude,codex   # default: claude
+cd /path/to/workspace
+contx start project <project-id>
 contx sync
 ```
 
-Check the result with `contx get config` (every key with its value),
-`contx get daemon` and `contx do stat` (sessions, recent tasks, live
-stages).
+`setup` writes the workspace config and where its records live (`--docs_root
+<path>`, default `<workspace>/docs/research`). `sync` installs, for each
+harness:
 
-### No opencode
+- **Claude Code:** the manual block in `CLAUDE.md`; reminder, PreCompact and
+  post-compaction refresh hooks in `.claude/settings.local.json`.
+- **Codex:** the manual block in `AGENTS.md`; hooks in `.codex/hooks.json`.
+  Codex also needs the workspace trusted in `~/.codex/config.toml`
+  (`[projects."/path/to/workspace"] trust_level = "trusted"`) and the hooks
+  trusted once under `/hooks`.
 
-If `opencode` is not on `PATH`, setup says so and carries on. Then:
+Your own text in those files and your own hooks are kept. Workspace-wide
+instructions go in `<docs_root>/instruction.md` under `## Instructions`; they
+are appended to the installed manual on every sync.
 
-- the daemon sweep and the PreCompact hook do not dispatch updates;
-- the session banner says opencode is not installed;
-- the planner is reminded to update the files itself. The `UserPromptSubmit`
-  and `PreToolUse` hooks run `contx ctx get remind`, which prints a reminder
-  once enough new transcript has built up, at the same thresholds automatic
-  updates use (fractions of `ctx_limit_chars`), at most once every 5 minutes.
-  It names `--mctx` or `--mpctx` as needed. A background worker keeps the
-  pending size current so the hook only reads it.
+## Coming from owrap
 
-`--mctx` updates `context.md` by hand: `contx ctx template`, write `output.md`,
-`contx ctx done`. `--mpctx` does the same through `contx pctx template` and
-`pctx done`, also writing the project and repository blocks.
+```bash
+contx do import --check     # report what would be copied from ~/.owrap
+contx do import             # copy configs, sessions and window pointers
+```
 
-### Daemon
+The import only copies, so owrap keeps working; records in the docs root are
+shared by both. Run `contx sync` in a workspace to switch it over: it
+replaces owrap's `CLAUDE.md`/`AGENTS.md` blocks and hooks with contx's. If
+`sync` warns that `permissions.defaultMode` is `dontAsk`, remove it from
+`.claude/settings.local.json`: without owrap's permission hook it denies
+every tool call outside the allow list.
 
-A background daemon starts on demand (any contx command revives it if it
-died) and runs periodic workers; each has its own interval in `contx get
-config`:
+## Keeping context current
 
-- context sweep (`ctx`): updates attached sessions whose transcript grew
-  (about every 15 minutes, backing off after repeated failures);
-- `docs_copy`: mirrors `docs_root` into `<home>/.docs/<workspace>/`, also
-  refreshed whenever a record update is applied;
-- `housekeeping`: removes orphaned session folders;
-- `pending`: precomputes the pending transcript size, only while opencode is
-  down.
+Without opencode, the hooks print a `#DO NOW` reminder once enough new
+transcript has built up (fractions of `ctx_limit_chars`). The agent then runs
+`--mctx` (session context) or `--mpctx` (also project and repository
+records): `contx ctx template` writes the transcript excerpt and lists the
+current entries with ids, the agent writes `output.md`, and `contx ctx done`
+merges it. An update that names an unknown id changes nothing.
 
-`contx get daemon` shows whether it is running and which jobs are active.
+With opencode installed, the daemon and the PreCompact hook run the same
+update automatically; `contx get self opencode` shows whether it is up.
 
-### Permissions (`contx p`)
+## Outside a harness
 
-`contx p` is contx's own permission check — any harness can wire it up to
-gate tool calls. It reads the tool call from stdin, loads the workspace's
-staged allow rules, and approves or denies by pattern match. It answers
-before the CLI loads any command, so a hook call costs about 25 ms.
-`permit_bypass_all` auto-approves everything; otherwise anything not
-matching an allow rule is denied. This gates the planner only: opencode
-dispatches have their own switch, `runner_allow_all`, which passes `--auto`
-to `opencode run`. Claude and Codex are the two harnesses
-currently wired up:
+```bash
+contx ctx get export <project>          # context + how to reply with an update
+contx ctx get export <project> update   # only the update request
+```
 
-- **Claude**: staged into `CLAUDE.md`'s `settings.json` as a single
-  `PreToolUse` hook running `contx p`, with `defaultMode: dontAsk` so Claude
-  never falls back to its own interactive prompt — contx's hook is the only
-  gate. The same file also wires `contx ctx get remind` on `PreToolUse` and
-  `UserPromptSubmit`, the PreCompact hook, and a SessionStart hook that
-  prints the refresh output after a compaction.
-- **Codex**: staged into `AGENTS.md`'s `hooks.json` as two hooks on `^Bash$`
-  — `PreToolUse` and `PermissionRequest` — both running `contx p`, since
-  Codex's permission-request flow needs its own matching hook. One-time
-  setup:
-  1. Run `contx sync`.
-  2. Add to `~/.codex/config.toml` (absolute workspace path):
-     ```toml
-     [projects."/absolute/path/to/workspace"]
-     trust_level = "trusted"
-     ```
-  3. Start a new Codex session, open `/hooks`, and trust the `contx p` hooks.
+Paste the export into any chat. The reply's `<<<CONTX-UPDATE v1 ...>>>`
+block, saved as the session's `output.md`, is merged by `contx ctx done`.
+
+## Daemon
+
+A small background daemon starts on demand. Its workers, each with its own
+interval in `contx get config`: context updates when opencode is available,
+detaching windows whose transcript went stale, the reminder hook's pending
+size, housekeeping of orphaned sessions, and a local `.docs` copy of each
+workspace's records.
 
 ## Reference
 
-- Session lifecycle, `CONTX_HOME`, spawn/branch/collapse: `templates/self/sessions.md`
-- Commands, server management, timeouts, troubleshooting: `templates/self/commands.md`
-- Context/record update behavior: `templates/self/context.md`
-- Recovery, decision pruning, fallback dispatch: `templates/self/recovery.md`
-- Config keys: `templates/self/commands.md` § Configuration
+The staged reference, `contx get self`, links every topic; `self/commands.md`
+next to it lists every command and config key and is generated from the
+installed code. Templates live under `templates/`.

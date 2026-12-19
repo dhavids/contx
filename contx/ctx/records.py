@@ -4,27 +4,20 @@ context.md and to explicit project/repository memory records.
 """
 import re
 import time
-from pathlib import Path
 
 from .context import ID_SECTIONS, set_key_locations, split_key_locations
 from .entries import apply_ops, ensure_ids, parse_op, split_id
-from .update_block import unwrap
+from .locations import local_path, session_roots, store_text
 from .origin import branch_origin, strip_tag, tag_entries
+from .update_block import unwrap
 from ..utils.constants import REPOSITORY_HEADINGS
 from ..utils.io.filelock import file_lock
 from ..utils.log import rtlog
-from ..utils.memory.records import (
-    mirror_docs, repository_checkouts, resolve_memory_target,
-    touch_record_last_updated,
-)
+from ..utils.memory.records import mirror_docs, touch_record_last_updated
 from ..utils.parser.sections import (
     extract_section, replace_section, split_top_sections,
 )
-from ..utils.paths import (
-    _read_config, context_lock_path, get_workspace_path, path_may_exist,
-)
-from ..utils.session.resolver import _parse, session_file
-
+from ..utils.paths import context_lock_path, path_may_exist
 
 CONTEXT_LIST_SECTIONS = ID_SECTIONS
 CONTEXT_CAPS = {"## Decisions": 7, "## How To": 3}
@@ -69,18 +62,19 @@ def apply_record_output(
     Merge an explicit session's project and touched repository records.
     Nothing is written when the update names an id a file lacks.
     """
-    output_text = unwrap(output_text)[1]
+    roots = session_roots(session_id)
+    output_text = store_text(unwrap(output_text)[1], roots)
     names = ["Context"] + ([project_section] if project_section else []) + [
         f"Repository: {repo_id}" for repo_id in repository_paths
     ]
     sections = split_top_sections(output_text, tuple(names))
     check_ids(sections, context_file, project_path, project_section, repository_paths)
     if sections.get("Context"):
-        merge_context(sections["Context"], context_file, session_id)
+        merge_context(sections["Context"], context_file, session_id, roots)
     if project_path and project_section and sections.get(project_section):
         merge_record_project(
             sections[project_section], project_path,
-            project_snapshot, event_ns,
+            project_snapshot, event_ns, roots,
         )
     for repo_id, path in repository_paths.items():
         block = sections.get(f"Repository: {repo_id}")
@@ -91,7 +85,7 @@ def apply_record_output(
             )
             merge_record_repository(
                 block, path, event_ns, snapshot,
-                branch_origin(session_id, repo_id),
+                branch_origin(session_id, repo_id), roots,
             )
     try:
         mirror_docs()
@@ -132,7 +126,9 @@ def check_ids(
         raise ValueError("update not applied: " + "; ".join(problems))
 
 
-def merge_record_project(block, path, original_snapshot, event_ns=None):
+def merge_record_project(
+    block, path, original_snapshot, event_ns=None, roots=(),
+):
     """
     Update a project record while preserving its goals and notes.
     """
@@ -153,14 +149,14 @@ def merge_record_project(block, path, original_snapshot, event_ns=None):
             text = apply_ops(
                 text, "## Decisions", ops, record_decision_key, prepend=True,
             )
-        text = ensure_ids(text, ("## Decisions",))
+        text = ensure_ids(store_text(text, roots), ("## Decisions",))
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(text)
     touch_record_last_updated(path.parent / f"{path.parent.name}.yaml")
 
 
 def merge_record_repository(
-    block, path, event_ns=None, snapshot=None, origin=None,
+    block, path, event_ns=None, snapshot=None, origin=None, roots=(),
 ):
     """
     Apply an update's architecture facts to one repository record: adds
@@ -182,7 +178,7 @@ def merge_record_repository(
                 text = apply_ops(
                     text, heading, _tag_adds(text, heading, ops, origin), bullet_key,
                 )
-        text = ensure_ids(text, REPOSITORY_HEADINGS)
+        text = ensure_ids(store_text(text, roots), REPOSITORY_HEADINGS)
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(text)
     touch_record_last_updated(path.parent / f"{path.parent.name}.yaml")
@@ -218,13 +214,15 @@ def record_decision_key(line):
     return bullet_key(stripped)
 
 
-def merge_context(context_block, real_context_path, contx_sid):
+def merge_context(context_block, real_context_path, contx_sid, roots=()):
     """
-    Apply the model's Context block to the real context.md.
+    Apply the model's Context block to the real context.md, storing its
+    paths in machine-independent form.
     """
     with file_lock(context_lock_path(contx_sid)):
-        real_text = (
-            real_context_path.read_text() if real_context_path.exists() else ""
+        real_text = store_text(
+            real_context_path.read_text() if real_context_path.exists() else "",
+            roots,
         )
 
         for heading in ("## Focus", "## Environment"):
@@ -232,9 +230,7 @@ def merge_context(context_block, real_context_path, contx_sid):
             if new_text:
                 real_text = replace_section(real_text, heading, new_text)
 
-        real_text = merge_key_locations(
-            context_block, real_text, path_roots(contx_sid),
-        )
+        real_text = merge_key_locations(context_block, real_text, roots)
 
         for heading in CONTEXT_LIST_SECTIONS:
             ops = [
@@ -296,37 +292,15 @@ def bullet_key(line: str) -> str:
     return stripped.split(" — ")[0].strip().strip("`")
 
 
-def path_roots(contx_sid: str) -> list:
-    """
-    Return the directories a session's relative paths may start from: the
-    workspace and its repository checkouts.
-    """
-    workspace = get_workspace_path()
-    roots = [Path(workspace)] if workspace else []
-    session = _parse(session_file(contx_sid))
-    try:
-        target = resolve_memory_target(session, allow_missing=True)
-        roots += repository_checkouts(
-            target.repository_ids,
-            session.get("workspace") or _read_config().get("default_workspace", ""),
-        )
-    except (OSError, ValueError):
-        pass
-    return roots
-
-
 def key_location_still_exists(line: str, roots=()) -> bool:
     """
     False only when a Key Locations bullet's leading path looks like a
-    real repo path and no longer exists on disk. A token with no file
-    extension is not treated as a path.
+    real file path and no longer exists on this machine. A token with no
+    file extension, or in a repository not checked out here, is kept.
     """
-    stripped = line.strip()
-    if stripped.startswith("- "):
-        stripped = stripped[2:]
-    path_str = stripped.split(" ", 1)[0].strip("`") if stripped else ""
-    if not path_str or "." not in path_str:
+    stripped = line.strip().removeprefix("- ")
+    token = stripped.split(" ", 1)[0].strip("`") if stripped else ""
+    if not token or "." not in token.rsplit("/", 1)[-1] or not roots:
         return True
-    if not roots:
-        return True
-    return any(path_may_exist(root / path_str) for root in roots)
+    path = local_path(token, roots)
+    return path is None or path_may_exist(path)

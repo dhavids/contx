@@ -86,6 +86,28 @@ class Claude(Harness):
         """
         return entry.get("type") in ("assistant", "user")
 
+    def notices(self, workspace: Path) -> list:
+        """
+        Warn when `dontAsk` is set: without a permission hook, Claude Code
+        then denies every tool call the allow list does not cover.
+        """
+        found = []
+        for name in ("settings.local.json", "settings.json"):
+            path = workspace / ".claude" / name
+            try:
+                mode = json.loads(path.read_text()).get("permissions", {}).get(
+                    "defaultMode",
+                )
+            except (OSError, ValueError, AttributeError):
+                continue
+            if mode == "dontAsk":
+                found.append(
+                    f"{path}: permissions.defaultMode is dontAsk (left by owrap?); "
+                    "tool calls outside its allow list are denied without asking. "
+                    "Remove it to get Claude Code's prompts back."
+                )
+        return found
+
     def file_uses(self, entry: dict) -> list:
         """
         The Read/Edit/Write/NotebookEdit calls in an assistant entry.

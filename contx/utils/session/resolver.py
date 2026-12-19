@@ -121,7 +121,7 @@ def list_sessions() -> list:
 def project_sessions(project_id: str) -> list:
     """
     Ids of the sessions that target `project_id` itself, not a
-    repository or a worktree child.
+    repository or a child session.
     """
     return [
         data["session_id"] for data in list_sessions()
@@ -346,7 +346,8 @@ def resolve_attach_target(token: str) -> tuple:
 
     Tries an exact session id first, then an exact match on
     project_id/subproject_id/repository_id; hits are unioned and
-    deduped by session_id.
+    deduped by session_id. Collapsed sessions never match, and a single
+    root session wins over its own child sessions.
 
     Returns (status, payload):
       ("session_id", token) — token is a valid session id
@@ -370,8 +371,12 @@ def resolve_attach_target(token: str) -> tuple:
 
     seen = {}
     for s in field_matches:
-        seen[s["session_id"]] = s
+        if not s.get("collapsed_into"):
+            seen[s["session_id"]] = s
     matches = list(seen.values())
+    roots = [s for s in matches if not s.get("parent_session_id")]
+    if len(matches) > 1 and len(roots) == 1:
+        return "unique", roots[0]
 
     if not matches:
         return "none", _suggest_attach_targets(token, sessions)
@@ -508,6 +513,17 @@ def detach() -> str | None:
     for harness, window_id in windows:
         _forget_window(sid, harness, window_id)
     return sid
+
+
+def move_windows(from_sid: str, to_sid: str) -> list:
+    """
+    Point every window attached to `from_sid` at `to_sid` instead; returns
+    the `(harness name, window id)` pairs moved.
+    """
+    moved = attached_windows(from_sid)
+    for name, window_id in moved:
+        _rebind_stale_anchor(to_sid, get_harness(name), window_id)
+    return moved
 
 
 def detach_window(window_id: str, contx_sid: str, harness: str) -> None:

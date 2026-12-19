@@ -1,5 +1,4 @@
 import os
-import time
 
 from . import Run
 from ...session.attach import attach as attach_fn
@@ -12,7 +11,6 @@ from ...session.workflow import SessionWorkflow
 from ...harness import current as current_window
 from ...utils.session.resolver import _parse, attached_windows, detach, session_file
 from ...utils.session.trash import restore_from_trash
-from ...utils.paths import session_input
 
 
 class Session(Run):
@@ -52,13 +50,6 @@ class Session(Run):
             ],
             "examples": ["abc123"],
         },
-        "wait": {
-            "usage": "[<timeout>]",
-            "args": [("timeout", "seconds to wait; defaults to 120")],
-            "examples": ["", "60"],
-            "purpose": "Wait for queued input to clear",
-            "group": "dispatch",
-        },
         "attach": {
             "usage": "<target>",
             "args": [("target", "session, project, or repository id")],
@@ -88,7 +79,6 @@ class Session(Run):
     messages = {
         "detach": "DETACHED session={sid}  still_attached={remaining}",
         "stop": "{text}",
-        "wait": "{message}",
     }
 
 
@@ -115,9 +105,7 @@ class Session(Run):
     def done(self, sid: str = None, apply: str = None) -> None:
         """
         Collapse the current (or named) child session's context into
-        its parent -- preview only unless `apply` is given. A branch
-        session's own `done` (merging its Git worktree refs) is
-        `Worktree.done` instead.
+        its parent -- preview only unless `apply` is given.
         """
         self._collapse(sid or "", apply=apply == "apply")
 
@@ -187,19 +175,6 @@ class Session(Run):
         print(f"# session: {sf}")
         for field in fields:
             print(f"  {field:<{width}}  {data.get(field, '—')}")
-
-    def _on_wait(self, timeout: int = None) -> dict:
-        """
-        Block until this session's queued input is consumed, or
-        fail once `timeout` seconds pass (default 120).
-        """
-        deadline = time.time() + (int(timeout) if timeout else 120)
-        input_path = session_input(os.environ.get("CONTX_SESSION", ""))
-        while time.time() < deadline:
-            if not input_path.exists() or input_path.stat().st_size == 0:
-                return {"message": "input clear"}
-            time.sleep(0.5)
-        self._fail("timed out waiting for input to clear")
 
     def _on_stop(self, arg1: str = None) -> dict:
         """

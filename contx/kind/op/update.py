@@ -144,7 +144,7 @@ class Update(Op):
             return []
         return [
             f.stem for f in CONFIGS_DIR.glob("*.json")
-            if f.name != "base.json" and not f.name.endswith("_permit.json")
+            if f.name != "base.json"
         ]
 
     def _current_workspace_name(self) -> str:
@@ -238,8 +238,8 @@ class Update(Op):
 
     def _resync_current_workspace(self) -> bool:
         """
-        Re-sync the current workspace in a fresh subprocess, against
-        the new CLI (`contx.cli`), not the old `contx.runner`.
+        Re-sync the current workspace in a fresh subprocess, so the
+        updated code is the one that runs.
         """
         try:
             result = subprocess.run(

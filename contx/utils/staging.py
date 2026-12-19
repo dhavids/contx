@@ -157,14 +157,14 @@ def merge_into_workspace_file(dest_path: Path, content: str, marker: str) -> Non
     dest_path.write_text(wrapped + existing)
 
 
-def strip_marker_block(dest_path: Path, marker: str) -> None:
+def strip_marker_block(dest_path: Path, marker: str, tool: str = "contx") -> None:
     """
-    Remove an existing contx marker block from dest_path if present.
+    Remove an existing `<!-- tool:marker -->` block from dest_path if present.
     """
     if not dest_path.exists():
         return
-    open_marker = f"<!-- contx:{marker} -->"
-    close_marker = f"<!-- /contx:{marker} -->"
+    open_marker = f"<!-- {tool}:{marker} -->"
+    close_marker = f"<!-- /{tool}:{marker} -->"
     existing = dest_path.read_text()
     open_idx = existing.find(open_marker)
     close_idx = existing.find(close_marker, open_idx) if open_idx >= 0 else -1
@@ -204,6 +204,9 @@ def stage_all(workspace_name: str) -> Path:
         staged = out_dir / relative
         staged.parent.mkdir(parents=True, exist_ok=True)
         staged.write_text(render_template(template, flags, placeholders))
+    from .reference import commands_markdown
+    (out_dir / "self").mkdir(parents=True, exist_ok=True)
+    (out_dir / "self" / "commands.md").write_text(commands_markdown())
     _append_section(
         out_dir / "manual.md", "Workspace Instructions", instructions["Instructions"],
     )

@@ -67,7 +67,6 @@ Two operations, each with its own mark on the transcript:
 - By hand: `contx ctx template` (or `contx pctx template`) writes
   `transcript.txt` next to `context.md`; read it, write `output.md` beside it
   with the listed blocks, then run `contx ctx done` (or `pctx done`).
-  The old `updr` and `uall` names still work and mean `pctx`.
 
 Keep the excerpt small by updating often. A worker reads at most the newest
 100000 characters; the oldest are dropped and the log says `excerpt
@@ -101,13 +100,15 @@ project is refused.
 
 ## Update records
 
-`contx updr start` updates durable records associated with the current session.
-For a project target, goals, status, and decisions belong in its project or
+`contx pctx start` (or `--mpctx` by hand) updates the durable records
+associated with the current session as well as `context.md`. For a project
+target, goals, status, and decisions belong in its project or
 subproject Markdown file. Shared architecture belongs in each associated
 repository's `memory.md`. An update must preserve user-owned `## Notes`, must
 not infer an association from a name alone, and must follow the
 [top-level reference](../self.md#formatting)'s section-spacing rule.
 
-`contx pctx start` requests a record and context update from one transcript
-excerpt. Existing research and area routing remains during migration; use the
-new project, subproject, and repository identity fields for new sessions.
+Outside a contx-aware harness, `contx ctx get export [<target>]` prints the
+same context in a portable form (relative paths, no contx commands) ending
+with how to reply with an update block; `export <target> update` prints only
+that request.

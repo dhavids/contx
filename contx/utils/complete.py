@@ -73,8 +73,7 @@ def _config_arguments(action: str, rest: list) -> list:
     if rest and rest[-1] == "--workspace":
         return [
             path.stem for path in CONFIGS_DIR.glob("*.json")
-            if path.stem != "base" and not path.stem.endswith("_permit")
-            and not path.stem.endswith("_codex_permit")
+            if path.stem != "base"
         ]
     words = []
     skip = False

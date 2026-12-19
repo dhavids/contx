@@ -3,8 +3,10 @@ from pathlib import Path
 
 from ..utils.staging import merge_into_workspace_file, strip_marker_block
 
-# Marker blocks older versions wrote into instruction files
-OLD_BLOCKS = ("planner", "executor")
+# Marker blocks older contx versions and owrap wrote into instruction files
+OLD_BLOCKS = tuple(
+    (tool, marker) for tool in ("contx", "owrap") for marker in ("planner", "executor")
+)
 
 
 class Harness:
@@ -74,10 +76,17 @@ class Harness:
             merge_into_workspace_file(
                 dest, (staged / "manual.md").read_text().rstrip(), "manual",
             )
-            for marker in OLD_BLOCKS:
-                strip_marker_block(dest, marker)
+            for tool, marker in OLD_BLOCKS:
+                strip_marker_block(dest, marker, tool)
             written.append(dest)
         return written + self._install_hooks(workspace, staged / self.name)
+
+    def notices(self, workspace: Path) -> list:
+        """
+        Warnings about the harness's settings in `workspace` that the user
+        should act on after an install.
+        """
+        return []
 
 
     # Private Methods

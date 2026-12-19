@@ -4,11 +4,8 @@ import os
 from . import Op
 from ..record.identity import current_workspace
 from ...ctx.dispatch import read_opencode_status_detail
-from ...utils.parser.text import preview_lines
 from ...utils.paths import (
-    CONTX_HOME, RUNTIME_LOG, _read_config, get_plan_path, get_self_path,
-    get_workspace_config, session_agent_log_path, session_exec_output_path,
-    session_input, session_msg_output_dir, session_task_output_dir,
+    CONTX_HOME, RUNTIME_LOG, _read_config, get_self_path, get_workspace_config,
 )
 
 
@@ -22,8 +19,8 @@ class Self(Op):
     usage = {
         "get": {
             "usage": (
-                "[home|opencode [reason]|config [workspace]|plan|input"
-                "|output <kind>|runtime [history]|history] [--count <n>] "
+                "[home|opencode [reason]|config [workspace]"
+                "|runtime [history]|history] [--count <n>] "
                 "[--tail <n>] [-g <pattern>] [--sid <id>]"
             ),
             "args": [
@@ -33,12 +30,6 @@ class Self(Op):
                 ("config", "print the attached session's effective config "
                            "(base merged with workspace); add 'workspace' "
                            "for just that workspace's own override file"),
-                ("plan", "print the attached session's active plan"),
-                ("input", "print the attached session's queued input"),
-                ("output", "print the latest msg/task/agent/exec output "
-                           "path + preview; a specific id is `contx task "
-                           "get <id>`/`contx agent get <id>`/`contx exec "
-                           "get <id>`, not this"),
                 ("runtime", "tail the raw rtlog, filtered by --sid/-g; "
                             "'runtime history' is an alias for 'history'"),
                 ("history", "the session's last --count (default 5) "
@@ -46,8 +37,8 @@ class Self(Op):
             ],
             "examples": [
                 "", "home", "opencode", "opencode reason", "config",
-                "config workspace", "plan", "output task", "runtime",
-                "runtime -g server.spawn", "history", "history --count 10",
+                "config workspace", "runtime", "runtime -g ctx.merge", "history",
+                "history --count 10",
             ],
         },
     }
@@ -78,12 +69,6 @@ class Self(Op):
             self._ok("get", text=self._opencode_status(detail))
         elif what == "config":
             self._ok("get", text=self._config_dump(detail))
-        elif what == "plan":
-            self._ok("get", text=self._session_file_preview(get_plan_path, "plan"))
-        elif what == "input":
-            self._ok("get", text=self._session_file_preview(session_input, "input"))
-        elif what == "output":
-            self._ok("get", text=self._output_preview(detail))
         elif what == "runtime" and detail == "history":
             self._ok("get", text=self._runtime_history(count, sid))
         elif what == "runtime":
@@ -124,34 +109,6 @@ class Self(Op):
         if not config:
             self._fail("no config found for the attached session's workspace")
         return json.dumps(config, indent=2, sort_keys=True)
-
-    def _session_file_preview(self, path_fn, noun: str) -> str:
-        sid = self._attached_sid()
-        path = path_fn(sid)
-        content = path.read_text() if path.exists() else f"(no {noun} yet)"
-        return f"{path}\n\n{preview_lines(content)}"
-
-    def _output_preview(self, kind: str) -> str:
-        sid = self._attached_sid()
-        if kind == "exec":
-            path = session_exec_output_path(sid)
-        elif kind == "agent":
-            path = session_agent_log_path(sid)
-        elif kind == "msg":
-            path = self._latest_file(session_msg_output_dir(sid), "msg_*.log")
-        elif kind == "task":
-            path = self._latest_file(session_task_output_dir(sid), "*.log")
-        else:
-            self._usage("get")
-        if path is None or not path.exists():
-            return f"no {kind} output yet for session {sid}"
-        return f"{path}\n\n{preview_lines(path.read_text())}"
-
-    def _latest_file(self, directory, pattern: str):
-        if not directory.is_dir():
-            return None
-        files = list(directory.glob(pattern))
-        return max(files, key=lambda f: f.stat().st_mtime) if files else None
 
     def _runtime_log(self, tail: str, grep: str, sid: str) -> str:
         sid = sid or self._optional_sid()

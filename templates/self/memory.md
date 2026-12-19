@@ -20,6 +20,14 @@ human-readable goals, decisions, and architecture. File references in YAML
 are relative to the memory root; repository `checkout` paths are absolute.
 
 
+## Paths
+
+Paths in context and records are stored so they hold on any machine: a file
+in a linked repository's checkout as `@<repository>/path`, one elsewhere in
+the workspace relative to it, one under home as `~/path`. contx converts
+absolute paths when it merges an update, and the session banner expands
+them back to this machine's absolute paths. Write either form.
+
 ## Record templates
 
 - [Project](project.md): project YAML and project root Markdown.

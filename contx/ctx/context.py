@@ -52,8 +52,8 @@ def sync_header(path: Path, fields: dict, drop: tuple = ()) -> None:
     Create `path` fresh if missing; otherwise resync its `## Session`
     header: replace each of `fields`' values if already present,
     insert it right after the heading if not, and drop any field
-    named in `drop` entirely (e.g. `server`/`plan` once the runner
-    is disabled). Never touches anything below the header.
+    named in `drop` entirely (e.g. `server`/`plan` left by older
+    versions). Never touches anything below the header.
     """
     if not path.exists():
         ensure(path, fields)

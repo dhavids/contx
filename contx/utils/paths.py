@@ -57,54 +57,21 @@ BASE_CONFIG_FILE = CONFIGS_DIR / "base.json"
 
 # Session-scoped paths
 SESSION_DIR = CONTX_HOME
-RUNNING_DIR = SESSION_DIR / "running"
-RECENTLY_DONE_DIR = SESSION_DIR / "recently_done"
-SERVERS_DIR = SESSION_DIR / "servers"
 TRASH_DIR = CONTX_HOME / ".trash"
 
-
-# Unattached work uses the fallback session tree.
-FALLBACK_DIR = SESSIONS_DIR / "f"
-RUN_DIR = FALLBACK_DIR / "run"
-TASKS_DIR = RUN_DIR / "tasks"
-INPUT_FILE = TASKS_DIR / "input.md"
-RUN_LOG = RUN_DIR / "log.md"
-
-SERVER_LOGS_DIR = RUNTIME_HOME / "logs"
+LOGS_DIR = RUNTIME_HOME / "logs"
 RUNTIME_LOG = RUNTIME_DIR / "runtime.log"
 TALLY_FILE = RUNTIME_DIR / "tally.json"
 TALLY_LOCK_FILE = RUNTIME_DIR / "tally.lock"
 RUNTIME_LOG_MAX_BYTES = 5 * 1024 * 1024
 RUNTIME_LOG_GENERATIONS = 3
 
-SERVER_LOGS_DIR.mkdir(parents=True, exist_ok=True)
+LOGS_DIR.mkdir(parents=True, exist_ok=True)
 
-EXEC_LOG = FALLBACK_DIR / "exec" / "log.md"
 
-FALLBACK_EXEC_DIR = FALLBACK_DIR / "exec"
-FALLBACK_EXEC_DIR.mkdir(parents=True, exist_ok=True)
-FALLBACK_PLAN = FALLBACK_EXEC_DIR / "plan.md"
-
-FALLBACK_TASK_DIR = FALLBACK_DIR / "task"
-FALLBACK_TASK_DIR.mkdir(parents=True, exist_ok=True)
-FALLBACK_TASK = FALLBACK_TASK_DIR / "task.md"
-FALLBACK_EXEC_OUTPUT = FALLBACK_EXEC_DIR / "output.log"
-FALLBACK_EXEC_LOG = FALLBACK_EXEC_DIR / "log.md"
-FALLBACK_TASK_OUTPUT = FALLBACK_TASK_DIR / "output.log"
-FALLBACK_TASK_LOG = FALLBACK_TASK_DIR / "log.md"
-FALLBACK_EXEC_STATUS = FALLBACK_EXEC_DIR / "status.json"
-FALLBACK_TASK_STATUS = FALLBACK_TASK_DIR / "status.json"
-
-READ_LOG = FALLBACK_DIR / "read" / "log.md"
-
-STATE_FILE = str(RUNTIME_DIR / "manager.json")
-POOL_FILE = RUNTIME_DIR / "pool.json"
-POOL_LOCK_FILE = RUNTIME_DIR / "pool.lock"
 DAEMON_PID_FILE = RUNTIME_DIR / "daemon.pid"
 DAEMON_STATE_FILE = RUNTIME_DIR / "daemon.state"
 DAEMON_LOCK_FILE = RUNTIME_DIR / "daemon.lock"
-STATS_FILE = RUNTIME_DIR / "stats.json"
-STATS_LOCK_FILE = RUNTIME_DIR / "stats.lock"
 OPENCODE_STATUS_FILE = RUNTIME_DIR / "opencode_status.json"
 
 _config_cache: dict | None = None
@@ -146,28 +113,6 @@ def session_ctx_counters_path(session_id: str, harness_id: str) -> Path:
     )
 
 
-def session_log(base_log: Path, session_id: str) -> Path:
-    """
-    Return session-scoped log path, or base_log if no session.
-    """
-    if session_id:
-        return session_dir(session_id) / base_log.parent.name / base_log.name
-    return base_log
-
-
-def session_input(session_id: str) -> Path:
-    """
-    Return session-scoped input path, or INPUT_FILE if no session.
-    """
-    if session_id:
-        return session_dir(session_id) / "run" / "input.md"
-    return INPUT_FILE
-
-
-def session_exec_output_path(session_id: str) -> Path:
-    return session_dir(session_id) / "exec" / "output.log"
-
-
 def session_ctx_root(session_id: str) -> Path:
     """
     Return the session's context workspace root.
@@ -189,10 +134,6 @@ def session_ctx_jobs_dir(session_id: str) -> Path:
     return session_ctx_root(session_id) / "jobs"
 
 
-def session_ctx_input_path(session_id: str, ccsid: str) -> Path:
-    return session_ctx_dir(session_id, ccsid) / "input.md"
-
-
 def session_ctx_transcript_path(session_id: str, ccsid: str) -> Path:
     return session_ctx_dir(session_id, ccsid) / "transcript.txt"
 
@@ -204,30 +145,6 @@ def session_ctx_touched_path(session_id: str, ccsid: str) -> Path:
     picks them up.
     """
     return session_ctx_dir(session_id, ccsid) / "touched.json"
-
-
-def session_tasks_dir(session_id: str) -> Path:
-    return session_dir(session_id) / "run" / "tasks"
-
-
-def session_msg_output_dir(session_id: str) -> Path:
-    return session_dir(session_id) / "run" / "output" / "msg"
-
-
-def session_task_output_dir(session_id: str) -> Path:
-    return session_dir(session_id) / "run" / "output" / "tasks"
-
-
-def session_agents_dir(session_id: str) -> Path:
-    return session_dir(session_id) / "agents"
-
-
-def session_agent_log_path(session_id: str) -> Path:
-    return session_agents_dir(session_id) / "output.log"
-
-
-def session_agent_full_log_dir(session_id: str) -> Path:
-    return session_agents_dir(session_id) / "output"
 
 
 def _read_config(workspace_name: str = None) -> dict:
@@ -315,39 +232,13 @@ def project_config_path(project_name: str):
     return CONFIGS_DIR / f"{project_name}.json"
 
 
-def get_dispatch_model(
-    config: dict,
-    override: str | None = None,
-    default_to_fast: bool = False,
-) -> str | None:
-    """
-    Resolve the model to pass to `opencode run` for an contx dispatch.
-
-    Resolution order:
-    1. override argument (e.g. CLI --model)
-    2. config["runner_model"]
-    3. config["fast_model"] if default_to_fast is True
-    4. None (let opencode use its default)
-    """
-    if override:
-        return override
-    if config.get("runner_model"):
-        return config["runner_model"]
-    if default_to_fast and config.get("fast_model"):
-        return config["fast_model"]
-    return None
-
-
 def get_model_chain(config: dict, key: str = "context_manager_model") -> list:
     """
     Ordered, deduplicated list of models to try for a background
-    context-manager task: config[key] -> config["runner_model"] ->
-    config["context_fallback_model"]. Empty if none are configured.
+    context-manager task: config[key] -> config["context_fallback_model"].
+    Empty if none are configured.
     """
-    candidates = [
-        config.get(key), config.get("runner_model"),
-        config.get("context_fallback_model"),
-    ]
+    candidates = [config.get(key), config.get("context_fallback_model")]
     seen = set()
     chain = []
     for m in candidates:
@@ -357,28 +248,8 @@ def get_model_chain(config: dict, key: str = "context_manager_model") -> list:
     return chain
 
 
-def get_maintenance_model(
-    config: dict, key: str = "context_manager_model",
-) -> str | None:
-    """
-    Resolve the single best model for a background context-manager task —
-    the first entry of `get_model_chain`, or None if nothing is configured.
-    """
-    chain = get_model_chain(config, key)
-    return chain[0] if chain else None
-
-
 def staged_dir(project_name: str):
     return RUNTIME_DIR / "staged" / project_name
-
-
-def get_plan_path(session_id: str) -> Path:
-    """
-    Return session-scoped plan path.
-
-    session_id is required (always set after contx start).
-    """
-    return session_dir(session_id) / "exec" / "plan.md"
 
 
 def get_self_path() -> Path:
@@ -389,7 +260,7 @@ def get_self_path() -> Path:
     ws_name = config.get("default_workspace", "")
     if ws_name:
         return staged_dir(ws_name) / "self.md"
-    return FALLBACK_DIR / "self.md"
+    return staged_dir("_workspace") / "self.md"
 
 
 def resolve_general_instruction_path(session_id: str | None) -> Path | None:
@@ -441,30 +312,11 @@ def _resolve_docs_root() -> str | None:
     return root
 
 
-def server_state_file(port: int) -> Path:
-    return SERVERS_DIR / f"{port}.json"
-
-
 def context_path(session_id: str) -> Path:
     """
     Return session-scoped context file path.
     """
     return session_dir(session_id) / "context.md"
-
-
-def format_failure_pointer(failure_code: str, session_id: str | None = None) -> str:
-    """
-    Format #DO NOW failure message with resolved instruction path and section.
-    """
-    from .constants import FAILURE_POINTERS
-    target, section = FAILURE_POINTERS.get(failure_code, ("self", "Update Context"))
-    if target == "self":
-        path = get_self_path()
-    else:
-        path = resolve_general_instruction_path(session_id)
-    if path:
-        return f"#DO NOW\n{failure_code} — read {path} § {section} and follow it."
-    return f"#DO NOW\n{failure_code} — no instruction path found."
 
 
 def context_lock_path(session_id: str) -> Path:

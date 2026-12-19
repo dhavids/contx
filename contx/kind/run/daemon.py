@@ -605,17 +605,14 @@ class Daemon(Run):
     @staticmethod
     def ensure_daemon() -> bool:
         """
-        Start the daemon if it isn't already running and either the
-        runner or context manager is enabled, returning whether a new
+        Start the daemon if it isn't already running and the context
+        manager is enabled, returning whether a new
         daemon was actually spawned. Safe to call unconditionally
         (e.g. from the CLI's watchdog tick): a disabled config or an
         already-live daemon both make this a cheap no-op.
         """
         config = _read_config()
-        if not (
-            config.get("contx_runner_enabled", True)
-            or config.get("contx_context_manager_enabled", True)
-        ):
+        if not config.get("contx_context_manager_enabled", True):
             return False
         with file_lock(DAEMON_LOCK_FILE):
             if Daemon._read_pid() is not None:

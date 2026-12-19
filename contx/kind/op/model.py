@@ -6,7 +6,7 @@ from ...utils.match import require_unique_match
 from ...utils.paths import CONFIGS_DIR, _read_config
 from ...utils.staging import stage_all
 
-MODEL_SLOTS = ("runner", "context_manager", "context_fallback", "daemon_default")
+MODEL_SLOTS = ("context_manager", "context_fallback")
 LOOKUP_TIMEOUT_S = 2
 
 
@@ -25,7 +25,7 @@ class Model(Op):
                 ("slot", f"one of {', '.join(MODEL_SLOTS)}"),
                 ("query", "substring to search for in available model names"),
             ],
-            "examples": ["runner haiku"],
+            "examples": ["context_manager haiku"],
         },
     }
 

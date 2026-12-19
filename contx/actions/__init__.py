@@ -310,8 +310,7 @@ class Actions:
         if own is None or own.project_path != memory_target.project_path:
             self._fail(
                 f"{self.noun} can be read from any project but written only "
-                "to your own; to request a change elsewhere, file a proposal "
-                "(`contx get proposal template`)."
+                "to your own; ask that project's owner to make the change."
             )
 
 

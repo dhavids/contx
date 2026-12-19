@@ -3,7 +3,7 @@ from pathlib import Path
 
 from . import Op
 from ...utils.checkout import is_development
-from ...utils.dispatch.model_catalog import discover_free_model
+from ...utils.opencode.model_catalog import discover_free_model
 from ...utils.paths import (
     BASE_CONFIG_FILE, CONFIGS_DIR, CONTX_HOME, CONTX_ROOT, caller_path,
     project_config_path,

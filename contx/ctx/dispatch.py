@@ -38,8 +38,7 @@ from .templates import (
     CTX_SCOPED_TASK_TEMPLATE,
 )
 from ..utils.constants import ANTI_SUMMARY_SUFFIX
-from ..utils.dispatch.terminal import Terminal
-from ..utils.dispatch.watchdog import strip_boilerplate
+from ..utils.opencode.terminal import Terminal
 from ..utils.io.atomic import write_atomic
 from ..utils.io.filelock import file_lock
 from ..utils import config_keys
@@ -1104,7 +1103,7 @@ def _classify_opencode_failure(attempt_metas) -> str:
             return f"subscription_required: {meta['model']} — {line}"
     # A partial response (idled out after some real progress) is a model_error.
     for meta in reversed(attempt_metas):
-        stripped = strip_boilerplate(meta["stdout"])
+        stripped = _strip_boilerplate(meta["stdout"])
         if stripped:
             line = stripped.splitlines()[-1][:160]
             suffix = " (idled out before finishing)" if meta["idled_out"] else ""
@@ -1231,3 +1230,13 @@ def hook_run() -> None:
         log_fd.close()
     if isinstance(process.pid, int):
         context_jobs.update(job_dir, pid=process.pid)
+
+
+def _strip_boilerplate(text: str) -> str:
+    """
+    Remove opencode's `model:`/`[server:` banner lines and blank lines.
+    """
+    return "\n".join(
+        line.strip() for line in text.splitlines()
+        if line.strip() and not line.strip().startswith(("model:", "[server:"))
+    )

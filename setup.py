@@ -23,7 +23,7 @@ def main() -> int:
     if shutil.which("opencode") is None:
         print(
             "opencode is unavailable: context will not update by itself "
-            "(use --mctx/--mpctx) and runner commands are off."
+            "(the agent updates it with --mctx/--mpctx when reminded)."
         )
     launcher = destination / "contx"
     command = str(launcher)

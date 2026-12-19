@@ -72,8 +72,16 @@ def print_orientation(
                 focus = match.group(1).strip()
             from ..ctx.context import split_key_locations
             read, notes = split_key_locations(text)
-            read_now = [line[2:].strip() for line in read[:_cap("inject_readnow")]]
-            key_notes = [line[2:].strip() for line in notes[-_cap("inject_notes"):]]
+            from ..ctx.locations import local_bullet, session_roots
+            roots = session_roots(session_id)
+            read_now = [
+                local_bullet(line[2:].strip(), roots)
+                for line in read[:_cap("inject_readnow")]
+            ]
+            key_notes = [
+                local_bullet(line[2:].strip(), roots)
+                for line in notes[-_cap("inject_notes"):]
+            ]
             match = re.search(
                 r"^## Environment[ \t]*$(.*?)(?=^## |\Z)",
                 text, re.DOTALL | re.MULTILINE,

@@ -52,6 +52,7 @@ class Sync(Op):
             f"harnesses: {', '.join(h.name for h in harnesses)}",
         ]
         lines += [f"installed: {path}" for path in dict.fromkeys(written)]
+        lines += [f"⚠ {text}" for h in harnesses for text in h.notices(workspace)]
         lines += [""] + self._name_notices(workspace_name)
         lines.append("sync complete — reread the instruction file if it changed")
         self._ok("do", message="\n".join(lines))

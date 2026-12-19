@@ -1,7 +1,9 @@
 # Sessions
 
 Sessions keep working context separate from durable project and repository
-records. A session may target a project root, a subproject, or a repository.
+records. A session is attached to harness windows (a Claude Code or Codex
+chat); each window points at one session through
+`{{CONTX_HOME}}/sessions/_index/<harness>/<window-id>`. A session may target a project root, a subproject, or a repository.
 Multiple sessions may target the same record without sharing their plans.
 
 ## CONTX_HOME
@@ -21,15 +23,14 @@ target, parent session, and mode:
 |---|---|
 | `.session` | Session identity and target metadata |
 | `context.md` | Current session context |
-| `exec/plan.md` | Session execution plan |
-| `run/input.md` | Task dispatch input |
-| `run/output/` | Task output and logs |
+| `ctx_state.json` | Attached windows, transcript marks, update status |
+| `transcript.txt`, `output.md` | The manual update's excerpt and result |
 | `ctx/` | Per-window context update scratch files |
 
 The session record uses `target_kind=project` with `project_id` and optional
 `subproject_id`, or `target_kind=repository` with `repository_id`. The
 `repositories` field stores associated repository IDs. `contx stat` shows
-`type: normal`, `spawn`, `branch`, or `temp` from `session_mode`.
+`type: normal`, `spawn`, or `temp` from `session_mode`.
 
 
 ## Create and attach
@@ -46,24 +47,9 @@ target or parent. If unnamed, it receives `temp-<session-id>`. Its files use
 the normal session paths above.
 
 
-## Branch sessions
-
-`contx worktree add [name] [ref]` creates a child session and one Git
-worktree per associated repository at
-`<workspace>/branches/<session-id>/<repository>/`. The source checkouts must
-be clean. A branch session records each source checkout, base ref and commit,
-worktree path, and branch ref.
-
-`contx worktree done [sid] [repo_id]` previews code changes. Add `apply` to
-merge. A branch with several repositories requires a separate `repo_id` merge
-for each one. After code merge, collapse the session; then `contx worktree
-clear [sid] apply` removes clean, merged worktrees and refs. Spawn and temp
-sessions make no branch folders.
-
-
 ## Collapse
 
 `contx session done [sid]` previews new child context entries. Add `apply`
 to copy those entries into the parent context and mark the child collapsed.
-It preserves the parent's active focus. Branch sessions require code merge
-first. A temp session has no parent and cannot be collapsed.
+It preserves the parent's active focus. A temp session has no parent and
+cannot be collapsed.

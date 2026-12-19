@@ -5,21 +5,18 @@ absolute path inside a known root, no contx command and no `#DO NOW`;
 entry ids are shown as `[d7k2]` so an update can name them.
 """
 import re
-from pathlib import Path
 
 from .context import ID_SECTIONS
 from .entries import ensure_file_ids, show_ids
+from .locations import portable_text, session_roots
 from .update_block import CLOSE, header
 from ..utils.constants import REPOSITORY_HEADINGS
-from ..utils.memory.records import repository_checkouts, resolve_memory_target
+from ..utils.memory.records import resolve_memory_target
 from ..utils.parser.sections import extract_section
-from ..utils.paths import (
-    CONTX_HOME, context_lock_path, context_path, get_workspace_path,
-)
+from ..utils.paths import context_lock_path, context_path
 from ..utils.session.resolver import _parse, session_file
 
 MAX_CHARS = 16000
-PATH_RE = re.compile(r"(?<![\w.~])(/[^\s`'\"()<>\]]+)")
 # Lines that only make sense inside a contx-aware CLI
 CLI_LINE_RE = re.compile(r"#DO NOW|(?:^|[\s`/])contx\s+[a-z-]+")
 CONTEXT_SECTIONS = ("## Focus", "## Key Locations", "## Decisions",
@@ -61,7 +58,7 @@ def render(session_id: str, with_update: bool = True) -> str:
     """
     data = _parse(session_file(session_id))
     target = _target(data)
-    roots = _roots(session_id, target)
+    roots = session_roots(session_id)
     parts = [_title(data, target), _context(session_id, roots)]
     project = _project(target, roots)
     repositories = _repositories(target, roots)
@@ -88,25 +85,6 @@ def update_request(session_id: str) -> str:
     return "## Updating this context\n\n" + UPDATE_RULES.format(
         opening=opening, project_block=project_block, close=CLOSE,
     )
-
-
-def portable_line(line: str, roots: list) -> str:
-    """
-    `line` with absolute paths under a root made relative to it, home paths
-    shown as `~/...`, and contx-home paths dropped to their file name.
-    """
-    def replace(match):
-        path = Path(match.group(1))
-        for root, label in roots:
-            if path.is_relative_to(root):
-                relative = path.relative_to(root)
-                return str(Path(label) / relative) if label else str(relative)
-        if path.is_relative_to(CONTX_HOME):
-            return path.name
-        if path.is_relative_to(Path.home()):
-            return "~/" + str(path.relative_to(Path.home()))
-        return match.group(1)
-    return PATH_RE.sub(replace, line)
 
 
 def _context(session_id: str, roots: list) -> str:
@@ -158,7 +136,7 @@ def _clean(section: str, roots: list, heading: str = None) -> str:
     if len(lines) < 2:
         return ""
     body = [
-        portable_line(line, roots) for line in lines[1:]
+        portable_text(line, roots) for line in lines[1:]
         if not CLI_LINE_RE.search(line)
     ]
     if not any(line.strip() and not line.startswith("#") for line in body):
@@ -184,23 +162,6 @@ def _target(data: dict):
         return resolve_memory_target(data, allow_missing=True)
     except (OSError, ValueError):
         return None
-
-
-def _roots(session_id: str, target) -> list:
-    """
-    `(root, label)` pairs for relative paths: the workspace unlabelled,
-    each repository checkout labelled with its id. Longest roots first.
-    """
-    workspace = get_workspace_path()
-    pairs = [(Path(workspace), "")] if workspace else []
-    ws_name = _parse(session_file(session_id)).get("workspace", "")
-    for repo_id in target.repository_ids if target else ():
-        try:
-            checkouts = repository_checkouts((repo_id,), ws_name)
-        except (OSError, ValueError):
-            continue
-        pairs += [(path, repo_id) for path in checkouts]
-    return sorted(pairs, key=lambda pair: len(str(pair[0])), reverse=True)
 
 
 def _size(parts: list, project: str, repositories: list, update: str) -> int:

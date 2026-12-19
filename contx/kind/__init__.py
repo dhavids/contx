@@ -8,6 +8,7 @@ from .dispatch.request import Request
 from .entry.decision import Decision
 from .entry.todo import Todo
 from .op.config import Config
+from .op.migrate import Import
 from .op.model import Model
 from .op.self import Self
 from .op.setup import Setup
@@ -33,6 +34,7 @@ KIND_REGISTRY = {
     "request": Request,
     "stat": Stat,
     "setup": Setup,
+    "import": Import,
     "sync": Sync,
     "update": Update,
     "model": Model,

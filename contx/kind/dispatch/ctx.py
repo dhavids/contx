@@ -19,9 +19,8 @@ from ...utils.parser.text import preview_lines
 
 def main():
     """
-    Entry point for a background context-manager worker process --
-    replaces `python -m contx.runner ctx-worker --input <path>` as the
-    subprocess target `run_manual`/`hook_run` spawn.
+    Entry point for a background context-manager worker process: the
+    subprocess `run_manual`/`hook_run` spawn.
     """
     parser = argparse.ArgumentParser()
     parser.add_argument("--input", required=True)

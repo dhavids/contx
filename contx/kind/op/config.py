@@ -28,7 +28,7 @@ class Config(Op):
     """
     Reads and sets config values. A value is looked up in the workspace
     file, then the base file, then the template default. Keys another
-    command owns (`permit`, `setup`) are read here but set there.
+    command owns (`setup`) are read here but set there.
     """
 
     kind = "config"
