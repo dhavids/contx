@@ -1,0 +1,17 @@
+{
+  "hooks": {
+    "PreCompact": [
+      {
+        "matcher": "auto|manual",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "{{CTX_COMMAND}}",
+            "timeout": 15,
+            "statusMessage": "Saving contx context"
+          }
+        ]
+      }
+    ]
+  }
+}

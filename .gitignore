@@ -1,0 +1,18 @@
+__pycache__/
+*.py[cod]
+*.egg-info/
+dist/
+build/
+/files/
+.env
+*.log
+
+# Runtime output
+/docs/
+
+# Per-user config
+configs/
+
+# Generated agent instructions, if the checkout is itself used as a workspace.
+/AGENTS.md
+/CLAUDE.md
