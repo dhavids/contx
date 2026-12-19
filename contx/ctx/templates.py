@@ -61,16 +61,19 @@ CTX_CONTEXT_BLOCK = (
     """changed. Never list transcript.txt, context.md, or memory record files """
     """themselves. Omit this heading if nothing new qualifies.>
 ## Decisions
-<NEW entries only, one per line — `- decision — why`. A decision is """
-    """a change the assistant actually made or a choice the user explicitly """
-    """approved. Options, suggestions, and open questions are NOT """
+<Changes only, one per line: `- decision — why` adds one, `- replace <id>: """
+    """decision — why` rewrites a stale or duplicate entry, `- remove <id>` """
+    """drops one that no longer holds (ids are listed under Current entries). """
+    """A decision is a change the assistant actually made or a choice the """
+    """user explicitly approved. Options, suggestions, and open questions are NOT """
     """decisions — they go in the Focus `Suggestions:` line. Omit this """
     """heading entirely if no new decision was made in this excerpt.>
 ## Environment
 <only if venv/flags/constraints changed in this excerpt — the full new """
     """text, replacing the old. Otherwise omit this heading entirely.>
 ## How To
-<NEW entries only, one per line — `- command — when to use it`, ONLY for """
+<Changes only, one per line: `- command — when to use it` adds one, """
+    """`- replace <id>: ...` or `- remove <id>` edits a listed entry. Add ONLY """
     """a command shown verbatim after a `$ ` marker in the excerpt — never """
     """a paraphrase of assistant prose. A `-> ` line right after a `$ ` """
     """command is that command's real output; use it to judge whether the """
@@ -86,7 +89,8 @@ CTX_PROJECT_BLOCK = (
 <Current status supported by this excerpt. Omit this heading when the excerpt
 does not establish a newer state. Never restate an older or superseded state.>
 ## Decisions
-<New decisions only, one per line: `- decision — why`. Only changes """
+<Changes only, one per line: `- decision — why` adds, `- replace <id>: """
+    """decision — why` or `- remove <id>` edits a listed entry. Only changes """
     """actually made or choices the user explicitly approved; never """
     """options or suggestions still awaiting a choice. Omit if none.>
 """
@@ -97,12 +101,15 @@ CTX_REPOSITORY_BLOCK = (
 
 # Repository: {repo_id}
 ## Architecture
-<New architecture facts only, one `- subject — fact` per line. Omit if none.>
+<Architecture fact changes, one `- subject — fact` per line. Omit if none.>
 ## Components
-<New file roles only, one `- path — role` per line. Omit if none.>
+<File role changes, one `- path — role` per line. Omit if none.>
 ## Interfaces
-<New interface facts only, one `- subject — fact` per line. Omit if none.>
+<Interface fact changes, one `- subject — fact` per line. Omit if none.>
 ## Environment
-<New environment facts only, one `- subject — fact` per line. Omit if none.>
+<Environment fact changes, one `- subject — fact` per line. Omit if none.>
+(In every section above, `- replace <id>: ...` and `- remove <id>` edit a """
+    """listed entry; a plain line adds one or replaces the entry with the """
+    """same subject.)
 """
 )

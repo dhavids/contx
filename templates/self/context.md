@@ -6,7 +6,6 @@ Each session has `{{CONTX_HOME}}/sessions/<sid>/context.md` with these
 sections:
 
 - `## Focus`: current task or direction.
-- `## Active Plan`: a short view of the session plan.
 - `## Key Locations`: paths useful to ongoing work, split into `### Read Now`
   (up to three files to open before continuing) and `### Note` (up to five
   others). `contx refresh` lists them under READ NOW and NOTE.
@@ -76,13 +75,28 @@ truncated`. A failed dispatch leaves its excerpt queued, so the next one is
 larger — after a failure, finish the update by hand rather than let it
 pile up.
 
-Updates only add. The worker sees one excerpt and none of the current
-records, so it cannot tell what is stale. Project `## Decisions` and
-repository facts are never trimmed by an update; `## Status` is replaced
-only by a newer state. Only [pruning](recovery.md#decision-pruning) removes
-entries. `context.md` is different: it is the session's working view and
-keeps only its section caps, so durable decisions and facts must reach the
-records.
+Every list entry carries a hidden id (`<!-- id:d7k2 -->`), shown as
+`[d7k2]` in the template's Current entries and in refresh output. An
+update line `- text` adds an entry (or replaces the one with the same
+subject), `- replace <id>: text` rewrites one, and `- remove <id>` drops
+one, so the writer can fix stale or duplicate entries. An update that
+names an unknown id changes nothing. `## Focus`, `## Status` and
+`## Environment` are replaced whole. [Pruning](recovery.md#decision-pruning)
+remains the bulk cleanup. `context.md` keeps only its section caps, so
+durable decisions and facts must reach the records.
+
+An update may be wrapped as a block, the same format web chats and hand
+pastes use:
+
+```text
+<<<CONTX-UPDATE v1 project=<id> [sub=<id>] [session=<id>]
+# Context
+...
+CONTX-UPDATE>>>
+```
+
+The last complete block in the text is used; a block naming another
+project is refused.
 
 
 ## Update records

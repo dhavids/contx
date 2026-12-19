@@ -8,8 +8,11 @@ import time
 from . import state
 from .dispatch import read_opencode_status_detail
 from .excerpt import last_attach_ts_ns, latest_event_ns, read_after, read_end
+from .context import ID_SECTIONS
+from .entries import ensure_ids, show_ids
 from .origin import branch_origin, missing_tags, next_tags
 from .records import apply_record_output, bullet_key, validate_output
+from .update_block import check_target, header, unwrap
 from .templates import (
     CTX_CONTEXT_BLOCK, CTX_PROJECT_BLOCK, CTX_REPOSITORY_BLOCK,
 )
@@ -19,7 +22,10 @@ from ..utils.io.filelock import file_lock
 from ..utils.log import rtlog
 from ..utils.memory.records import resolve_memory_target
 from ..harness import current as current_window, get as get_harness
-from ..utils.paths import context_path, ctx_state_lock_path, get_workspace_path
+from ..utils.parser.sections import extract_section
+from ..utils.paths import (
+    context_lock_path, context_path, ctx_state_lock_path, get_workspace_path,
+)
 from ..utils.session.resolver import _parse, contx_sid_for_window, session_file
 
 
@@ -147,16 +153,25 @@ def template(subproject: str = None, mode: str = "ctx") -> None:
     )
     if info["dropped"]:
         print(f"   The oldest {info['dropped']} chars were dropped (limit).")
+    opening = (
+        header(target.project_id, target.subproject_id, contx_sid)
+        if target and target.kind == "project" else "<<<CONTX-UPDATE v1"
+    )
     print(
         f"2. Write {output_file(contx_sid)} with only the blocks below — "
-        "omit a block or heading with nothing new. Updates only add: never "
-        "mark anything stale or restate a fact; only `--prune` removes "
-        "project and repository entries. `done` merges your output.\n"
+        "omit a block or heading with nothing new. A plain `- ` line adds an "
+        "entry; `- replace <id>: ...` and `- remove <id>` fix stale or "
+        "duplicate entries listed under Current entries. Optionally wrap the "
+        f"blocks between `{opening}` and "
+        "`CONTX-UPDATE>>>`. `done` merges your output.\n"
         f"3. Run `contx {'pctx' if mode == 'pctx' else 'ctx'} done`.\n"
     )
 
     print(f"# Context — merged into {context_path(contx_sid)}")
     print(CTX_CONTEXT_BLOCK)
+    _print_current(
+        context_path(contx_sid), ID_SECTIONS, context_lock_path(contx_sid),
+    )
 
     snapshot = {}
     if with_records:
@@ -166,10 +181,12 @@ def template(subproject: str = None, mode: str = "ctx") -> None:
             print(CTX_PROJECT_BLOCK.format(
                 record_kind=record_kind, record_id=record_id,
             ))
+            _print_current(target.project_path, ("## Decisions",))
         for repo_id, repo_path in zip(
             target.repository_ids, target.repository_paths,
         ):
             print(CTX_REPOSITORY_BLOCK.format(repo_id=repo_id))
+            _print_current(repo_path, REPOSITORY_HEADINGS)
             _print_origin(contx_sid, repo_id, repo_path)
             snapshot[repo_id] = _snapshot(contx_sid, repo_id, repo_path)
     elif mode == "pctx":
@@ -275,6 +292,26 @@ def done(error: str = None, force: bool = False) -> None:
         print(f"Marked session {contx_sid}'s {mode} update as done manually.")
 
 
+def _print_current(path, headings, lock_path=None) -> None:
+    """
+    Give `path`'s entries under `headings` ids if they lack them, then
+    print those entries with their ids for the writer to edit by.
+    """
+    if not path or not path.exists():
+        return
+    with file_lock(lock_path or path.with_name(path.name + ".lock")):
+        text = path.read_text()
+        fixed = ensure_ids(text, headings)
+        if fixed != text:
+            path.write_text(fixed)
+    shown = show_ids(fixed, headings)
+    blocks = [extract_section(shown, heading) for heading in headings]
+    blocks = [block for block in blocks if len(block.splitlines()) > 1]
+    if blocks:
+        print(f"Current entries in {path}:\n")
+        print("\n\n".join(blocks) + "\n")
+
+
 def _merge_output(contx_sid: str, mode: str, ctx_state_data: dict) -> None:
     """
     Merge the planner's output.md into context.md (and, for `pctx`, the
@@ -282,12 +319,21 @@ def _merge_output(contx_sid: str, mode: str, ctx_state_data: dict) -> None:
     output.applied.md. Exits 2 when it is not usable.
     """
     path = output_file(contx_sid)
-    text = path.read_text()
     session_data = _parse(session_file(contx_sid))
     subproject = ctx_state_data.get("manual_subproject")
     if subproject is not None and session_data.get("target_kind") == "project":
         session_data = dict(session_data)
         session_data["subproject_id"] = "" if subproject == "main" else subproject
+    try:
+        fields, text = unwrap(path.read_text())
+        check_target(
+            fields, session_data.get("project_id", ""),
+            session_data.get("subproject_id", ""),
+        )
+    except ValueError as exc:
+        rtlog.log("ctx.merge", mode=mode, ok=False, reason=str(exc)[:200])
+        print(f"ERROR: {path}: {exc}")
+        sys.exit(2)
     target = (
         resolve_memory_target(session_data)
         if mode == "pctx" and session_data.get("target_kind") else None
@@ -313,10 +359,15 @@ def _merge_output(contx_sid: str, mode: str, ctx_state_data: dict) -> None:
         project_path.read_bytes() if project_path and project_path.exists()
         else None
     )
-    apply_record_output(
-        text, context_path(contx_sid), project_path, repository_paths,
-        contx_sid, project_snapshot, None, None, project_section,
-    )
+    try:
+        apply_record_output(
+            text, context_path(contx_sid), project_path, repository_paths,
+            contx_sid, project_snapshot, None, None, project_section,
+        )
+    except ValueError as exc:
+        rtlog.log("ctx.merge", mode=mode, ok=False, reason=str(exc)[:200])
+        print(f"ERROR: {exc}. Fix {path} and run done again.")
+        sys.exit(2)
     path.replace(path.with_name("output.applied.md"))
     rtlog.log("ctx.merge", mode=mode, chars=len(text))
 

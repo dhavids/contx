@@ -248,10 +248,13 @@ def _recent_decisions(text) -> list:
     )
     if not match or count <= 0:
         return []
-    lines = [
-        line[2:].strip() for line in match.group(1).splitlines()
-        if line.startswith("- ")
-    ]
+    from ..ctx.entries import split_id
+    lines = []
+    for line in match.group(1).splitlines():
+        if not line.startswith("- "):
+            continue
+        body, entry_id = split_id(line)
+        lines.append(f"[{entry_id}] {body[2:].strip()}" if entry_id else body[2:].strip())
     clipped = []
     for line in lines[-count:]:
         if len(line) > 200:

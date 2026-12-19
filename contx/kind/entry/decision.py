@@ -3,6 +3,7 @@ import time
 from pathlib import Path
 
 from . import Entry
+from ...ctx.entries import ensure_ids, strip_id
 from ...utils import config_keys
 from ...utils.io.filelock import file_lock
 from ...utils.io.atomic import write_atomic
@@ -35,6 +36,10 @@ def prune_stop_text(count: int) -> str:
         f"pruned down to {prune_target()}."
     )
 
+
+
+def _with_ids(content: str) -> str:
+    return ensure_ids(content, ("## Decisions",))
 
 class Decision(Entry):
     """
@@ -147,10 +152,12 @@ class Decision(Entry):
                 if not 0 <= index < len(lines):
                     raise ValueError(f"position {position} out of range")
                 indexes.add(index)
-            removed = [lines[i].removeprefix("- ").strip() for i in sorted(indexes)]
+            removed = [
+                strip_id(lines[i]).removeprefix("- ").strip() for i in sorted(indexes)
+            ]
             kept = [line for i, line in enumerate(lines) if i not in indexes]
             block = "\n".join(["## Decisions", ""] + kept)
-            write_atomic(path, replace_section(content, "## Decisions", block))
+            write_atomic(path, _with_ids(replace_section(content, "## Decisions", block)))
         return removed
 
     def _add_many(self, path: Path, texts: tuple) -> None:
@@ -171,7 +178,7 @@ class Decision(Entry):
                 else:
                     fresh.append(f"- {stamp} — {text}")
             block = "\n".join(["## Decisions", ""] + fresh + lines)
-            write_atomic(path, replace_section(content, "## Decisions", block))
+            write_atomic(path, _with_ids(replace_section(content, "## Decisions", block)))
 
     def _default_get(self) -> None:
         """
@@ -224,7 +231,7 @@ class Decision(Entry):
             lines = Decision._lines(content)
             new_block = "\n".join(["## Decisions", "", line] + lines)
             content = replace_section(content, "## Decisions", new_block)
-            write_atomic(path, content)
+            write_atomic(path, _with_ids(content))
         return line
 
     def _remove_item(self, path: Path, position: int) -> str:
@@ -248,8 +255,8 @@ class Decision(Entry):
             removed = lines.pop(index)
             new_block = "\n".join(["## Decisions", ""] + lines)
             content = replace_section(content, "## Decisions", new_block)
-            write_atomic(path, content)
-        return removed.removeprefix("- ").strip()
+            write_atomic(path, _with_ids(content))
+        return strip_id(removed).removeprefix("- ").strip()
 
     def _clear_items(self, path: Path) -> int:
         """
@@ -260,7 +267,7 @@ class Decision(Entry):
             content = path.read_text()
             lines = Decision._lines(content)
             content = replace_section(content, "## Decisions", "## Decisions\n")
-            write_atomic(path, content)
+            write_atomic(path, _with_ids(content))
         return len(lines)
 
 
@@ -273,7 +280,7 @@ class Decision(Entry):
         a project or subproject Markdown file.
         """
         lines = cls._lines(path.read_text())
-        return [line.removeprefix("- ").strip() for line in lines]
+        return [strip_id(line).removeprefix("- ").strip() for line in lines]
 
 
     # Static Methods

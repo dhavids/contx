@@ -3,6 +3,7 @@ from datetime import date
 from pathlib import Path
 
 from .identity import resolve_root
+from ...ctx.entries import strip_id
 from .subproject import Subproject
 from ...utils.io.filelock import file_lock
 from ...utils.memory.goals import read_goals
@@ -26,7 +27,7 @@ def _append(text: str, heading: str, addition: str) -> str:
 
 
 def _decision_key(line: str) -> str:
-    return line.removeprefix("- ").strip().casefold()
+    return strip_id(line).removeprefix("- ").strip().casefold()
 
 
 def _merge_document(parent: str, branch: str, branch_id: str, goals: dict) -> tuple:

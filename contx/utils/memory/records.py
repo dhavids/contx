@@ -575,7 +575,8 @@ def remove_decision(path: Path, position: int) -> str:
         new_block = "\n".join(["## Decisions", ""] + lines)
         content = replace_section(content, "## Decisions", new_block)
         _write_atomic(path, content)
-    return removed.removeprefix("- ").strip()
+    from ...ctx.entries import strip_id
+    return strip_id(removed).removeprefix("- ").strip()
 
 
 def clear_decisions(path: Path) -> int:

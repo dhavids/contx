@@ -8,13 +8,14 @@ from pathlib import Path
 from ..utils.parser.sections import extract_section, replace_section
 
 SECTIONS = (
-    "## Focus", "## Active Plan", "## Key Locations", "### Read Now",
-    "### Note", "## Decisions", "## Environment", "## How To",
+    "## Focus", "## Key Locations", "### Read Now", "### Note",
+    "## Decisions", "## Environment", "## How To",
 )
+# List sections whose entries carry ids
+ID_SECTIONS = ("## Decisions", "## How To")
 
 SECTION_LINE_CAPS = {
     "## Focus": 5,
-    "## Active Plan": 3,
     "## Key Locations": 5,
     "### Read Now": 3,
     "### Note": 5,
@@ -96,6 +97,7 @@ def create_context(session_id: str) -> None:
             fields["ctx_status"] = status
     drop = ("research", "research_root", "phase", "server", "plan")
     sync_header(path, fields, drop=drop)
+    _drop_section(path, "## Active Plan")
     cap_sections(path)
 
 
@@ -160,3 +162,15 @@ def cap_sections(path: Path) -> None:
         path.write_text("\n".join(new_lines) + "\n")
     except OSError:
         pass
+
+
+def _drop_section(path: Path, heading: str) -> None:
+    lines = path.read_text().splitlines()
+    if heading not in (line.rstrip() for line in lines):
+        return
+    start = next(i for i, line in enumerate(lines) if line.rstrip() == heading)
+    end = next(
+        (i for i in range(start + 1, len(lines)) if lines[i].startswith("## ")),
+        len(lines),
+    )
+    path.write_text("\n".join(lines[:start] + lines[end:]) + "\n")

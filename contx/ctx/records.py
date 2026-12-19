@@ -6,7 +6,9 @@ import re
 import time
 from pathlib import Path
 
-from .context import set_key_locations, split_key_locations
+from .context import ID_SECTIONS, set_key_locations, split_key_locations
+from .entries import apply_ops, ensure_ids, parse_op, split_id
+from .update_block import unwrap
 from .origin import branch_origin, strip_tag, tag_entries
 from ..utils.constants import REPOSITORY_HEADINGS
 from ..utils.io.filelock import file_lock
@@ -16,12 +18,16 @@ from ..utils.memory.records import (
     touch_record_last_updated,
 )
 from ..utils.parser.sections import (
-    extract_section, merge_log_entries, replace_section, split_top_sections,
+    extract_section, replace_section, split_top_sections,
 )
 from ..utils.paths import (
     _read_config, context_lock_path, get_workspace_path, path_may_exist,
 )
 from ..utils.session.resolver import _parse, session_file
+
+
+CONTEXT_LIST_SECTIONS = ID_SECTIONS
+CONTEXT_CAPS = {"## Decisions": 7, "## How To": 3}
 
 
 def validate_output(
@@ -31,7 +37,12 @@ def validate_output(
     Confirm the model's output.md is structurally usable: it parses
     into the requested top-level sections, and each section's always-
     required heading (Focus for Context, Status for Project) survived.
+    A CONTX-UPDATE block is unwrapped first; a malformed one is unusable.
     """
+    try:
+        output_text = unwrap(output_text)[1]
+    except ValueError:
+        return False
     if not output_text.strip():
         return False
     sections = split_top_sections(output_text, ("Context",))
@@ -56,11 +67,14 @@ def apply_record_output(
 ):
     """
     Merge an explicit session's project and touched repository records.
+    Nothing is written when the update names an id a file lacks.
     """
+    output_text = unwrap(output_text)[1]
     names = ["Context"] + ([project_section] if project_section else []) + [
         f"Repository: {repo_id}" for repo_id in repository_paths
     ]
     sections = split_top_sections(output_text, tuple(names))
+    check_ids(sections, context_file, project_path, project_section, repository_paths)
     if sections.get("Context"):
         merge_context(sections["Context"], context_file, session_id)
     if project_path and project_section and sections.get(project_section):
@@ -85,6 +99,39 @@ def apply_record_output(
         rtlog.log("docs.copy_failed", error=str(exc)[:200])
 
 
+def check_ids(
+    sections, context_file, project_path, project_section, repository_paths,
+):
+    """
+    Raise ValueError naming every replace/remove id in the update that the
+    file it targets does not hold, before anything is written.
+    """
+    targets = [("Context", context_file, CONTEXT_LIST_SECTIONS)]
+    if project_section:
+        targets.append((project_section, project_path, ("## Decisions",)))
+    targets += [
+        (f"Repository: {repo_id}", path, REPOSITORY_HEADINGS)
+        for repo_id, path in repository_paths.items()
+    ]
+    problems = []
+    for name, path, headings in targets:
+        block = sections.get(name)
+        if not block or path is None:
+            continue
+        current = path.read_text() if path.exists() else ""
+        for heading in headings:
+            known = {
+                split_id(line)[1]
+                for line in (extract_section(current, heading) or "").splitlines()
+            }
+            for line in entry_lines(block, heading):
+                op = parse_op(line)
+                if op[0] != "add" and op[1] not in known:
+                    problems.append(f"{name} {heading}: no entry with id {op[1]}")
+    if problems:
+        raise ValueError("update not applied: " + "; ".join(problems))
+
+
 def merge_record_project(block, path, original_snapshot, event_ns=None):
     """
     Update a project record while preserving its goals and notes.
@@ -97,15 +144,16 @@ def merge_record_project(block, path, original_snapshot, event_ns=None):
         status = extract_section(block, "## Status")
         if status and current_snapshot == original_snapshot:
             text = replace_section(text, "## Status", status)
-        decisions = entry_lines(block, "## Decisions")
-        if decisions:
-            stamp = time.strftime("%Y-%m-%d %H:%M")
-            lines = [f"- {stamp} — {line.removeprefix('- ').strip()}"
-                     for line in decisions if line.startswith("- ")]
-            text = merge_log_entries(
-                text, "## Decisions", lines, cap=None, prepend=True,
-                key_fn=record_decision_key,
+        stamp = time.strftime("%Y-%m-%d %H:%M")
+        ops = [
+            _stamped(parse_op(line), stamp)
+            for line in entry_lines(block, "## Decisions") if line.startswith("- ")
+        ]
+        if ops:
+            text = apply_ops(
+                text, "## Decisions", ops, record_decision_key, prepend=True,
             )
+        text = ensure_ids(text, ("## Decisions",))
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(text)
     touch_record_last_updated(path.parent / f"{path.parent.name}.yaml")
@@ -115,8 +163,8 @@ def merge_record_repository(
     block, path, event_ns=None, snapshot=None, origin=None,
 ):
     """
-    Add distinct architecture facts to one repository record, tagged
-    with the branch `origin` when the session works on one.
+    Apply an update's architecture facts to one repository record: adds
+    are tagged with the branch `origin` when the session works on one.
     """
     with file_lock(path.with_name(path.name + ".lock")):
         if event_ns and path.exists() and path.stat().st_mtime_ns > event_ns:
@@ -126,46 +174,38 @@ def merge_record_repository(
                 return
         text = path.read_text() if path.exists() else ""
         for heading in REPOSITORY_HEADINGS:
-            entries = [
-                line for line in entry_lines(block, heading)
+            ops = [
+                parse_op(line) for line in entry_lines(block, heading)
                 if line.startswith("- ")
             ]
-            if entries:
-                if event_ns:
-                    text = replace_record_facts(text, heading, entries, origin)
-                else:
-                    current = extract_section(text, heading) or ""
-                    entries = tag_entries(
-                        entries, current.splitlines()[1:], origin, bullet_key,
-                    )
-                    text = merge_log_entries(
-                        text, heading, entries, cap=None, key_fn=bullet_key,
-                    )
+            if ops:
+                text = apply_ops(
+                    text, heading, _tag_adds(text, heading, ops, origin), bullet_key,
+                )
+        text = ensure_ids(text, REPOSITORY_HEADINGS)
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(text)
     touch_record_last_updated(path.parent / f"{path.parent.name}.yaml")
 
 
-def replace_record_facts(text, heading, entries, origin=None):
-    """
-    Add `entries` under `heading`, replacing lines that share a key.
-    """
-    current = extract_section(text, heading)
-    ordered = {}
-    for line in entries:
-        ordered[bullet_key(line)] = line
-    if current:
-        kept = [
-            line for line in current.splitlines()[1:]
-            if not (
-                line.startswith("- ") and bullet_key(line) in ordered
-            )
-        ]
-    else:
-        kept = []
-    fresh = tag_entries(list(ordered.values()), kept, origin, bullet_key)
-    block = "\n".join([heading] + kept + fresh)
-    return replace_section(text, heading, block)
+def _tag_adds(text, heading, ops, origin):
+    current = extract_section(text, heading) or ""
+    existing = [line for line in current.splitlines()[1:] if line.strip()]
+    adds = [f"- {op[1]}" for op in ops if op[0] == "add"]
+    tagged = iter(tag_entries(adds, existing, origin, bullet_key))
+    return [
+        ("add", next(tagged).removeprefix("- ")) if op[0] == "add" else op
+        for op in ops
+    ]
+
+
+def _stamped(op, stamp):
+    if op[0] == "remove":
+        return op
+    text = re.sub(
+        r"^\d{4}-\d{2}-\d{2}(\s+\d{2}:\d{2})?\s*—\s*", "", op[-1],
+    )
+    return op[:-1] + (f"{stamp} — {text}",)
 
 
 def record_decision_key(line):
@@ -196,13 +236,17 @@ def merge_context(context_block, real_context_path, contx_sid):
             context_block, real_text, path_roots(contx_sid),
         )
 
-        for heading, cap in (("## Decisions", 7), ("## How To", 3)):
-            new_lines = entry_lines(context_block, heading)
-            if new_lines:
-                real_text = merge_log_entries(
-                    real_text, heading, new_lines, cap=cap,
-                    prepend=False, key_fn=bullet_key,
+        for heading in CONTEXT_LIST_SECTIONS:
+            ops = [
+                parse_op(line) for line in entry_lines(context_block, heading)
+                if line.startswith("- ")
+            ]
+            if ops:
+                real_text = apply_ops(
+                    real_text, heading, ops, bullet_key,
+                    cap=CONTEXT_CAPS[heading],
                 )
+        real_text = ensure_ids(real_text, CONTEXT_LIST_SECTIONS)
 
         real_context_path.write_text(real_text)
 

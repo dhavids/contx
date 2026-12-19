@@ -8,6 +8,7 @@ import json
 import re
 import subprocess
 
+from .entries import strip_id
 from ..utils.parser.sections import extract_section
 from ..utils.session.resolver import _parse, session_file
 
@@ -16,9 +17,9 @@ TAG = re.compile(r"\s*\[(?:([^\]\s@]+)?@([0-9a-f]+)|base)\]\s*$")
 
 def strip_tag(line: str) -> str:
     """
-    Return `line` without its trailing origin tag.
+    Return `line` without its trailing origin tag or id comment.
     """
-    return TAG.sub("", line)
+    return TAG.sub("", strip_id(line))
 
 
 def branch_origin(session_id: str, repo_id: str):
@@ -84,7 +85,8 @@ def missing_tags(
             if not line.startswith("- "):
                 continue
             tags = [_tag(state, origin).strip() for origin in origins]
-            if key_fn(line) not in known and not TAG.search(line) and all(tags):
+            tagged = TAG.search(strip_id(line))
+            if key_fn(line) not in known and not tagged and all(tags):
                 missing.append((heading, line, tags[-1]))
                 state = origins[-1]
                 continue
@@ -93,7 +95,7 @@ def missing_tags(
 
 
 def _advance(state, line: str):
-    match = TAG.search(line)
+    match = TAG.search(strip_id(line))
     if not match:
         return state
     if match.group(2) is None:
