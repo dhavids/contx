@@ -1,0 +1,62 @@
+{
+  "permissions": {
+    "defaultMode": "dontAsk",
+    "allow": {{ALLOW_RULES}}
+  },
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "{{PERMIT_MATCHER}}",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "{{PERMIT_COMMAND}}",
+            "timeout": 20
+          }
+        ]
+      },
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "{{REMIND_COMMAND}}",
+            "timeout": 15
+          }
+        ]
+      }
+    ],
+    "PreCompact": [
+      {
+        "matcher": "auto|manual",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "{{CTX_COMMAND}}",
+            "timeout": 15
+          }
+        ]
+      }
+    ],
+    "UserPromptSubmit": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "{{REMIND_COMMAND}}",
+            "timeout": 15
+          }
+        ]
+      }
+    ],
+    "SessionStart": [
+      {
+        "matcher": "compact",
+        "hooks": [{
+          "type": "command",
+          "command": "echo '#DO NOW'; echo 'Session was just compacted and this is the refresh output. Do not run it again. Read the READ NOW files before anything else.'; {{REFRESH_COMMAND}} 2>&1 || echo 'Refresh failed: report this to the user before doing anything else.'",
+          "timeout": 60
+        }]
+      }
+    ]
+  }
+}
