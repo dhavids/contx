@@ -392,51 +392,23 @@ def get_self_path() -> Path:
     return FALLBACK_DIR / "self.md"
 
 
-def get_agents_md_path() -> Path | None:
-    """
-    Return AGENTS.md path from workspace config, or None if not configured.
-    """
-    config = _read_config()
-    default_ws = config.get("default_workspace")
-    if default_ws:
-        ws_config = get_workspace_config(default_ws)
-        v = ws_config.get("workspace")
-        if v:
-            p = Path(v) / "AGENTS.md"
-            if p.exists():
-                return p
-    return None
-
-
-def get_claude_md_path() -> Path | None:
-    """
-    Return CLAUDE.md path from workspace config, or None if not configured.
-    """
-    config = _read_config()
-    default_ws = config.get("default_workspace")
-    if default_ws:
-        ws_config = get_workspace_config(default_ws)
-        v = ws_config.get("workspace")
-        if v:
-            p = Path(v) / "CLAUDE.md"
-            if p.exists():
-                return p
-    return None
-
-
 def resolve_general_instruction_path(session_id: str | None) -> Path | None:
     """
-    Return CLAUDE.md if session has a claude_session_id, else AGENTS.md.
+    The workspace instruction file of the calling window's harness, else of
+    the harness the session last recorded a window for, else None.
     """
-    if session_id:
-        from .session.resolver import _parse, session_file as _sf
-        try:
-            data = _parse(_sf(session_id))
-            if data.get("claude_session_id"):
-                return get_claude_md_path()
-        except Exception:
-            pass
-    return get_agents_md_path()
+    from ..harness import HARNESSES, current
+    from .session.resolver import _parse, session_file
+
+    harness, _ = current()
+    if harness is None and session_id:
+        data = _parse(session_file(session_id))
+        harness = next((h for h in HARNESSES if data.get(h.session_key)), None)
+    ws_name = _read_config().get("default_workspace", "")
+    workspace = get_workspace_config(ws_name).get("workspace") if ws_name else None
+    if harness is None or not harness.instruction_file or not workspace:
+        return None
+    return Path(workspace) / harness.instruction_file
 
 
 def get_workspace_path() -> Path:

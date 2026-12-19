@@ -4,6 +4,7 @@ import shlex
 from pathlib import Path
 
 from .base import Harness
+from ..utils.hooks import merge_hook_file
 from ..ctx.excerpt import (
     MAX_RESULT_CHARS, is_context_update_command, is_context_update_request, ts_ns,
 )
@@ -105,6 +106,19 @@ class Codex(Harness):
                 texts.append(f"-> {extract_useful_lines(result, MAX_RESULT_CHARS)}")
         elif item_type == "FileChange":
             texts.extend(f"[FileChange] {path}" for path in item.get("changes", {}))
+
+    def _install_hooks(self, workspace: Path, staged: Path) -> list:
+        """
+        Merge the staged hooks into `.codex/hooks.json`.
+        """
+        source = staged / "hooks.json"
+        if not source.exists():
+            return []
+        dest = workspace / ".codex" / "hooks.json"
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        current = dest.read_text() if dest.exists() else "{}"
+        dest.write_text(merge_hook_file(current, source.read_text()))
+        return [dest]
 
 
     # Static Methods

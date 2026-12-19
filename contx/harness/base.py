@@ -1,6 +1,11 @@
 import os
 from pathlib import Path
 
+from ..utils.staging import merge_into_workspace_file, strip_marker_block
+
+# Marker blocks older versions wrote into instruction files
+OLD_BLOCKS = ("planner", "executor")
+
 
 class Harness:
     """
@@ -60,7 +65,25 @@ class Harness:
 
     def install(self, workspace: Path, staged: Path) -> list:
         """
-        Install the harness's settings and hooks into `workspace` from the
-        `staged` runtime folder; returns the paths written.
+        Install the staged manual into the harness's instruction file and
+        its hooks into `workspace`; returns the paths written.
+        """
+        written = []
+        if self.instruction_file:
+            dest = workspace / self.instruction_file
+            merge_into_workspace_file(
+                dest, (staged / "manual.md").read_text().rstrip(), "manual",
+            )
+            for marker in OLD_BLOCKS:
+                strip_marker_block(dest, marker)
+            written.append(dest)
+        return written + self._install_hooks(workspace, staged / self.name)
+
+
+    # Private Methods
+
+    def _install_hooks(self, workspace: Path, staged: Path) -> list:
+        """
+        Merge the harness's staged hook settings into `workspace`.
         """
         return []

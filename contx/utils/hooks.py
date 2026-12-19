@@ -1,3 +1,7 @@
+"""
+Merge contx's hooks into a harness's JSON settings without touching the
+user's own hooks or settings.
+"""
 import json
 import shlex
 from copy import deepcopy
@@ -54,59 +58,33 @@ def merge_hooks(existing: dict, managed: dict) -> dict:
     return result
 
 
-def merge_claude_settings(existing_text: str, managed_text: str) -> str:
+def merge_hook_file(existing_text: str, managed_text: str) -> str:
     """
-    Merge contx permissions and hooks into existing Claude settings.
-    """
-    existing = json.loads(existing_text) if existing_text.strip() else {}
-    managed = json.loads(managed_text)
-    if not isinstance(existing, dict) or not isinstance(managed, dict):
-        raise ValueError("Claude settings must be a JSON object")
-    result = deepcopy(existing)
-    permissions = result.setdefault("permissions", {})
-    if not isinstance(permissions, dict):
-        raise ValueError("Claude permissions must be a JSON object")
-    managed_permissions = managed.get("permissions", {})
-    permissions.setdefault("defaultMode", managed_permissions.get("defaultMode"))
-    allow = permissions.setdefault("allow", [])
-    if not isinstance(allow, list):
-        raise ValueError("Claude permissions.allow must be a JSON array")
-    for rule in managed_permissions.get("allow", []):
-        if rule not in allow:
-            allow.append(rule)
-    result["hooks"] = merge_hooks(
-        result.get("hooks", {}), managed.get("hooks", {}),
-    )
-    return json.dumps(result, indent=2) + "\n"
-
-
-def merge_codex_hooks(existing_text: str, managed_text: str) -> str:
-    """
-    Merge contx hooks into existing Codex hook settings.
+    Merge the `hooks` of a managed JSON settings file into an existing
+    one: contx's own hooks are replaced, everything else is kept.
     """
     existing = json.loads(existing_text) if existing_text.strip() else {}
     managed = json.loads(managed_text)
     if not isinstance(existing, dict) or not isinstance(managed, dict):
-        raise ValueError("Codex hook settings must be a JSON object")
+        raise ValueError("hook settings must be a JSON object")
     hooks = existing.get("hooks", {})
-    managed_hooks = managed.get("hooks", {})
-    if not isinstance(hooks, dict) or not isinstance(managed_hooks, dict):
-        raise ValueError("Codex hooks must be a JSON object")
+    if not isinstance(hooks, dict):
+        raise ValueError("hooks must be a JSON object")
     result = deepcopy(existing)
-    result["hooks"] = merge_hooks(hooks, managed_hooks)
+    result["hooks"] = merge_hooks(hooks, managed.get("hooks", {}))
     return json.dumps(result, indent=2) + "\n"
 
 
 def remove_contx_hooks(settings_text: str) -> str:
     """
-    Remove older contx hooks from Claude project settings.
+    Remove contx's hooks from a JSON settings file's text.
     """
     data = json.loads(settings_text)
     if not isinstance(data, dict):
-        raise ValueError("Claude settings must be a JSON object")
+        raise ValueError("settings must be a JSON object")
     hooks = data.get("hooks", {})
     if not isinstance(hooks, dict):
-        raise ValueError("Claude hooks must be a JSON object")
+        raise ValueError("hooks must be a JSON object")
     cleaned = merge_hooks(hooks, {event: [] for event in hooks})
     if cleaned == hooks:
         return settings_text

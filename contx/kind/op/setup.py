@@ -5,16 +5,16 @@ from . import Op
 from ...utils.checkout import is_development
 from ...utils.dispatch.model_catalog import discover_free_model
 from ...utils.paths import (
-    BASE_CONFIG_FILE, CONFIGS_DIR, FALLBACK_DIR, CONTX_HOME, CONTX_ROOT,
-    caller_path, project_config_path,
+    BASE_CONFIG_FILE, CONFIGS_DIR, CONTX_HOME, CONTX_ROOT, caller_path,
+    project_config_path,
 )
-from ...utils.staging import resolve_role_files, stage_all
+from ...utils.staging import resolve_harnesses, stage_all
 
 
 class Setup(Op):
     """
-    Configure a workspace -- its config file, docs root, and agent
-    reference files -- and stage its templates.
+    Configure a workspace -- its config file, docs root and harnesses --
+    and stage its instructions.
     """
 
     kind = "setup"
@@ -26,12 +26,12 @@ class Setup(Op):
             "args": [
                 ("path", "workspace directory (derives name from basename)"),
                 ("docs_root", "path to project/repository records"),
-                ("planner", "--planner <harness>[,<harness>]"),
-                ("executor", "--executor <harness>[,<harness>]"),
+                ("harness", "--harness <harness>[,<harness>]: claude, codex, "
+                            "opencode (default claude; --planner also works)"),
             ],
             "examples": [
                 "/path/to/workspace",
-                "/path/to/workspace --planner claude --executor opencode",
+                "/path/to/workspace --harness claude,codex",
             ],
         },
     }
@@ -43,22 +43,19 @@ class Setup(Op):
 
     def do(
         self, path: str = None, docs_root: str = None, name: str = None,
-        workspace: str = None, allow_all: bool = None, oread: bool = None,
-        planner: str = None, executor: str = None,
+        workspace: str = None, harness: str = None, planner: str = None,
     ) -> None:
-        planners = planner.split(",") if planner else None
-        executors = executor.split(",") if executor else None
+        selected = harness or planner
+        harnesses = selected.split(",") if selected else None
         workspace, project_name = self._resolve_setup_target(path, name, workspace)
         self._check_not_checkout(Path(workspace))
         record_root, cfg_path, cfg = self._resolve_docs_root(
             workspace, docs_root, project_name,
         )
         self._write_workspace_config(
-            cfg, cfg_path, workspace, record_root, allow_all, oread, planners, executors,
+            cfg, cfg_path, workspace, record_root, harnesses,
         )
         self._write_base_config(project_name)
-        for subdir in ("run/tasks", "run/output", "exec/output", "read/output"):
-            (FALLBACK_DIR / subdir).mkdir(parents=True, exist_ok=True)
         staged = stage_all(project_name)
 
         lines = [
@@ -69,12 +66,11 @@ class Setup(Op):
             f"  docs root:      {cfg['docs_root']}",
             f"  staged:         {staged}", "",
         ]
-        role_files = resolve_role_files(cfg)
-        for role, filenames in role_files.items():
-            lines.append(f"{role} content merged into {', '.join(filenames)}")
+        names = ", ".join(h.name for h in resolve_harnesses(cfg))
+        lines.append(f"  harnesses:      {names}")
         lines.append(
-            "Next: start or attach a session, then run `contx sync` to "
-            "install workspace settings and hooks."
+            "\nNext: start or attach a session, then run `contx sync` to "
+            "install the instructions and hooks."
         )
         self._ok("do", message="\n".join(lines))
 
@@ -132,44 +128,29 @@ class Setup(Op):
         dev_files = (CONTX_ROOT / "files").resolve()
         destinations = (
             workspace, docs_root, config_path, BASE_CONFIG_FILE,
-            CONFIGS_DIR, FALLBACK_DIR, CONTX_HOME,
+            CONFIGS_DIR, CONTX_HOME,
         )
         if all(p.resolve().is_relative_to(dev_files) for p in destinations):
             return
         self._fail(f"development setup may write only under {dev_files}.")
 
     def _write_workspace_config(
-        self, cfg, cfg_path, workspace, record_root, allow_all, oread,
-        planners, executors,
+        self, cfg, cfg_path, workspace, record_root, harnesses,
     ) -> None:
         CONFIGS_DIR.mkdir(parents=True, exist_ok=True)
         cfg["workspace"] = workspace
         cfg["docs_root"] = str(record_root)
         cfg.pop("research_root", None)
-        if planners is not None or executors is not None:
-            role_harnesses = dict(cfg.get("role_harnesses") or {})
-            for role, selected in (("planner", planners), ("executor", executors)):
-                if selected is not None:
-                    role_harnesses[role] = list(dict.fromkeys(selected))
-            resolve_role_files({
-                "role_harnesses": role_harnesses, "role_files": cfg.get("role_files"),
-            })
-            cfg["role_harnesses"] = role_harnesses
-        if allow_all is not None:
-            cfg["runner_allow_all"] = allow_all
-        else:
-            cfg.setdefault("runner_allow_all", False)
-        if oread is not None:
-            cfg["runner_use_oread"] = oread
-        else:
-            cfg.setdefault("runner_use_oread", True)
-        cfg.setdefault("context_injection_enabled", True)
-        cfg.setdefault("permit_bypass_all", False)
+        if harnesses is not None:
+            try:
+                resolve_harnesses({"harnesses": harnesses})
+            except ValueError as exc:
+                self._fail(str(exc))
+            cfg["harnesses"] = list(dict.fromkeys(harnesses))
         free_model = discover_free_model()
         if free_model:
             cfg.setdefault("context_manager_model", free_model)
             cfg.setdefault("context_fallback_model", free_model)
-            cfg.setdefault("daemon_default_model", free_model)
         cfg_path.write_text(json.dumps(cfg, indent=2))
 
     def _write_base_config(self, project_name: str) -> None:
@@ -178,8 +159,6 @@ class Setup(Op):
             if BASE_CONFIG_FILE.exists() else {}
         )
         base.setdefault("default_workspace", project_name)
-        base.setdefault("max_servers", 1)
-        base.setdefault("use_multiple_servers", False)
         launcher_dir = (
             CONTX_ROOT / "files" / "bin" if is_development(CONTX_ROOT)
             else Path.home() / "bin"

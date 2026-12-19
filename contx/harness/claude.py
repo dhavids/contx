@@ -2,6 +2,7 @@ import json
 from pathlib import Path
 
 from .base import Harness
+from ..utils.hooks import merge_hook_file, remove_contx_hooks
 from ..ctx.excerpt import (
     MAX_RESULT_CHARS, is_context_update_command, is_context_update_request,
     ts_ns, user_prompt_line,
@@ -141,6 +142,26 @@ class Claude(Harness):
                 if path and not skip_update_turn:
                     texts.append(f"[{name}] {path}")
                     pending[block.get("id")] = name
+
+    def _install_hooks(self, workspace: Path, staged: Path) -> list:
+        """
+        Merge the staged hooks into `.claude/settings.local.json`, and drop
+        contx hooks an older install left in `.claude/settings.json`.
+        """
+        source = staged / "settings.json"
+        if not source.exists():
+            return []
+        dest = workspace / ".claude" / "settings.local.json"
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        current = dest.read_text() if dest.exists() else "{}"
+        dest.write_text(merge_hook_file(current, source.read_text()))
+        shared = workspace / ".claude" / "settings.json"
+        if shared.exists():
+            text = shared.read_text()
+            cleaned = remove_contx_hooks(text)
+            if cleaned != text:
+                shared.write_text(cleaned)
+        return [dest]
 
     def _result_lines(self, content: list, texts: list, pending: dict) -> None:
         for block in content:
